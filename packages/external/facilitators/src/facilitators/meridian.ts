@@ -11,7 +11,7 @@ export const meridianFacilitator = {
   id: 'mrdn',
   metadata: {
     name: 'Meridian',
-    image: 'https://x402scan.com/meridian.svg',
+    image: '/meridian.svg',
     docsUrl: 'https://docs.mrdn.finance',
     color: '#34D399',
   },

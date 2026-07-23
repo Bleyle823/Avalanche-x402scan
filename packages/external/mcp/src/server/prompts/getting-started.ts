@@ -1,9 +1,7 @@
-import { Origin } from '@/shared/origins';
-
 import type { RegisterPrompts } from './types';
 
 /**
- * # Getting Started with x402scan
+ * # Getting Started with Avax402
  *
  * This prompt guides users through the complete onboarding workflow
  * to make their first paid API call using x402 micropayments.
@@ -15,9 +13,9 @@ import type { RegisterPrompts } from './types';
  * 4. Check endpoint details with `check_endpoint_schema`
  * 5. Make paid request with `fetch` or `fetch_with_auth`
  */
-const PROMPT_CONTENT = `# Getting Started with x402scan
+const PROMPT_CONTENT = `# Getting Started with Avax402
 
-You are helping the user get started with x402scan, an MCP server for calling x402-protected APIs with automatic micropayment handling.
+You are helping the user get started with Avax402, an MCP server for calling x402-protected APIs with automatic micropayment handling.
 
 ## Your Goal
 
@@ -43,8 +41,8 @@ If the user has an invite code, use \`redeem_invite\` to claim free USDC credits
 
 Use \`discover_api_endpoints\` to find x402-protected endpoints on a target origin. For example:
 
-- \`${Origin.EnrichX402}\` - Data enrichment APIs
-- \`${Origin.StableStudio}\` - AI image generation APIs
+- \`enrichx402.com\` - Data enrichment APIs
+- \`stablestudio.io\` - AI image generation APIs
 
 This returns a list of available endpoints with their pricing and schemas.
 
@@ -104,7 +102,7 @@ export const registerGettingStartedPrompt: RegisterPrompts = ({ server }) => {
           role: 'user',
           content: {
             type: 'text',
-            text: `Please help me get started with x402scan. Walk me through the setup process.`,
+            text: `Please help me get started with Avax402. Walk me through the setup process.`,
           },
         },
       ],

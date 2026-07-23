@@ -42,7 +42,7 @@ export const thirdwebFacilitator = {
   id: 'thirdweb',
   metadata: {
     name: 'Thirdweb',
-    image: 'https://x402scan.com/thirdweb.png',
+    image: '/thirdweb.png',
     docsUrl: 'https://portal.thirdweb.com/payments/x402/facilitator',
     color: '#E91E8C',
   },

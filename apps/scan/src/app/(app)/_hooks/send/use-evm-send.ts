@@ -66,12 +66,10 @@ export const useEvmSend = (props?: Props) => {
   } = useEvmX402Fetch({
     chain,
     connection,
-    targetUrl: `${window.location.origin}/api/x402/send`,
+    targetUrl: `${window.location.origin}/api/send?address=${toAddress}&amount=${amount}&chain=${chain}`,
     value: amount ? BigInt(amount * 10 ** token.decimals) : BigInt(0),
     init: {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ address: toAddress, amount, chain }),
     },
     options: {
       onSuccess: data => {

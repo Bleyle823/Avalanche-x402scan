@@ -47,7 +47,7 @@ import { auto } from 'facilitators';
 paymentMiddleware(address, resources, auto);
 ```
 
-If you are not interested in using the facilitators package, and simply want to hit the facilitator proxy yourself, you can at `https://facilitators.x402scan.com/settle` or `https://facilitators.x402scan.com/verify`. Currently only the settle and verify methods are supported.
+If you are not interested in using the facilitators package, and simply want to hit the upstream Merit Systems facilitator proxy yourself, you can at `https://facilitators.x402scan.com/settle` or `https://facilitators.x402scan.com/verify`. Currently only the settle and verify methods are supported.
 
 ## Resource Discovery
 
@@ -73,7 +73,6 @@ The following facilitators currently support resource discovery:
 - **thirdweb** - Web3 development platform
 - **PayAI** - AI-payment infrastructure
 - **Ultravioleta DAO** - Community-driven multichain facilitator
-- **RelAI** - AI infrastructure platform
 
 ### Enumerate All Discoverable Facilitators
 
@@ -121,9 +120,6 @@ This package includes pre-configured integrations for the following X402 facilit
 | **Meridian**         | BASE          | No        | No                           |
 | **Openmid**          | BASE          | No        | No                           |
 | **Primer**           | BASE          | No        | No                           |
-| **RelAI**            | BASE, SOLANA  | ✅ Yes    | No                           |
-| **Bitrefill**        | BASE, SOLANA  | No        | No                           |
-| **Cascade**          | BASE, SOLANA  | No        | No                           |
 
 ### Import Individual Facilitators
 
@@ -150,9 +146,6 @@ import {
   meridian,
   openmid,
   primer,
-  relai,
-  bitrefill,
-  cascade,
 } from 'facilitators';
 
 // Facilitators requiring setup
@@ -181,7 +174,7 @@ console.log(coinbaseFacilitator);
 //   id: 'coinbase',
 //   metadata: {
 //     name: 'Coinbase',
-//     image: 'https://x402scan.com/coinbase.png',
+//     image: '/coinbase.png',
 //     docsUrl: 'https://docs.cdp.coinbase.com/x402/welcome',
 //     color: '#2563EB'
 //   },

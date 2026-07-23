@@ -10,7 +10,7 @@ export const autoFacilitator = {
   id: 'auto',
   metadata: {
     name: 'Auto',
-    image: 'https://x402scan.com/logo.svg',
+    image: '/logo.svg',
     docsUrl: 'https://facilitators.x402scan.com',
     color: '#000000',
   },

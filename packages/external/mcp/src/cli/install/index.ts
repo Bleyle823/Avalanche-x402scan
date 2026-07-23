@@ -16,7 +16,7 @@ export type InstallFlags = GlobalFlags<{
 }>;
 
 export const installMcpServer: Command<InstallFlags> = async flags => {
-  intro(chalk.green.bold(`Install x402scan MCP`));
+  intro(chalk.green.bold(`Install Avax402 MCP`));
 
   const walletResult = await getWallet();
 
@@ -51,5 +51,5 @@ export const installMcpServer: Command<InstallFlags> = async flags => {
     await addFunds({ flags, address, isNew });
   }
 
-  outro(chalk.bold.green('Your x402scan MCP server is ready to use!'));
+  outro(chalk.bold.green('Your Avax402 MCP server is ready to use!'));
 };

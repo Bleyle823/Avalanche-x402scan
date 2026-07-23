@@ -2,50 +2,10 @@ import { z } from 'zod';
 
 import { scanDb } from '@x402scan/scan-db';
 
-import { parseX402Response, type ParsedX402Response } from '@/lib/x402';
+import { parseX402Response } from '@/lib/x402';
 import { mixedAddressSchema, optionalChainSchema } from '@/lib/schemas';
-import { FREE_AUTH_MODES, isFreeResource } from '@/lib/resource-auth';
-import { SUPPORTED_CHAINS } from '@/types/chain';
 
-import type { AcceptsNetwork, Prisma } from '@x402scan/scan-db';
-
-/** OR-able filters matching free resources (siwx/unprotected/apiKey). */
-export const freeAuthModeFilters: Prisma.ResourcesWhereInput[] =
-  FREE_AUTH_MODES.map(mode => ({
-    metadata: { path: ['authMode'], equals: mode },
-  }));
-
-const SUPPORTED_ACCEPT_NETWORKS = SUPPORTED_CHAINS.map(
-  chain => chain as AcceptsNetwork
-);
-
-function getDisplayableAcceptsWhere({
-  chain,
-  address,
-}: {
-  chain?: z.infer<typeof optionalChainSchema>;
-  address?: z.infer<typeof mixedAddressSchema>;
-}): Prisma.AcceptsWhereInput {
-  return {
-    ...(address ? { payTo: address } : {}),
-    ...(chain
-      ? { network: chain as AcceptsNetwork }
-      : { network: { in: SUPPORTED_ACCEPT_NETWORKS } }),
-  };
-}
-
-const displayableResourceWhere: Prisma.ResourcesWhereInput = {
-  deprecatedAt: null,
-  OR: [
-    // Paid resources: must have a stored 402 response and supported accepts
-    {
-      response: { isNot: null },
-      accepts: { some: getDisplayableAcceptsWhere({}) },
-    },
-    // Free resources (siwx/public/apiKey): identified by metadata.authMode
-    ...freeAuthModeFilters,
-  ],
-};
+import type { Prisma } from '@x402scan/scan-db';
 
 const ogImageSchema = z.object({
   url: z.url(),
@@ -60,25 +20,8 @@ const originSchema = z.object({
   title: z.string().optional(),
   description: z.string().optional(),
   favicon: z.url().optional(),
-  email: z.string().email().optional(),
   ogImages: z.array(ogImageSchema),
 });
-
-/**
- * Atomic origin ensure-exists. Uses raw INSERT ON CONFLICT so it's immune to
- * the SELECT→INSERT P2002 race that Prisma's upsert suffers inside concurrent
- * transactions.
- */
-export async function ensureOriginExists(
-  tx: Prisma.TransactionClient,
-  origin: string
-) {
-  await tx.$executeRaw`
-    INSERT INTO "ResourceOrigin" ("id", "origin", "createdAt", "updatedAt")
-    VALUES (gen_random_uuid(), ${origin}, now(), now())
-    ON CONFLICT ("origin") DO NOTHING
-  `;
-}
 
 export const upsertOrigin = async (
   originInput: z.input<typeof originSchema>
@@ -91,14 +34,12 @@ export const upsertOrigin = async (
         title: origin.title,
         description: origin.description,
         favicon: origin.favicon,
-        ...(origin.email && { email: origin.email }),
       },
       create: {
         origin: origin.origin,
         title: origin.title,
         description: origin.description,
         favicon: origin.favicon,
-        email: origin.email,
       },
     });
 
@@ -138,21 +79,6 @@ export const upsertOrigin = async (
   });
 };
 
-export const getOriginResourceCount = async (origin: string) => {
-  const existingOrigin = await scanDb.resourceOrigin.findUnique({
-    where: { origin },
-    select: {
-      _count: {
-        select: {
-          resources: { where: { deprecatedAt: null } },
-        },
-      },
-    },
-  });
-
-  return existingOrigin?._count.resources ?? 0;
-};
-
 export const listOriginsSchema = z.object({
   chain: optionalChainSchema,
   address: mixedAddressSchema.optional(),
@@ -160,21 +86,19 @@ export const listOriginsSchema = z.object({
 
 export const listOrigins = async (input: z.infer<typeof listOriginsSchema>) => {
   const { chain, address } = input;
-  const acceptsWhere = getDisplayableAcceptsWhere({ chain, address });
-  // Free resources have no chain/address — only include them when
-  // no chain or address filter is applied.
-  const hasPaymentFilter = chain != null || address != null;
-  const resourceFilter: Prisma.ResourcesWhereInput = hasPaymentFilter
-    ? { deprecatedAt: null, accepts: { some: acceptsWhere } }
-    : {
-        deprecatedAt: null,
-        OR: [{ accepts: { some: acceptsWhere } }, ...freeAuthModeFilters],
-      };
   const origins = await scanDb.resourceOrigin.findMany({
     where: {
-      resources: { some: resourceFilter },
+      resources: {
+        some: {
+          accepts: {
+            some: {
+              ...(address ? { payTo: address } : {}),
+              ...(chain ? { network: chain } : {}),
+            },
+          },
+        },
+      },
     },
-    orderBy: { createdAt: 'desc' },
   });
   return origins;
 };
@@ -189,33 +113,33 @@ export const listOriginsWithResources = async (
   input: z.infer<typeof listOriginsWithResourcesSchema>
 ) => {
   const { chain, address, originIds } = input;
-  const acceptsWhere = getDisplayableAcceptsWhere({ chain, address });
-  // Free resources have no chain/address — only include them when
-  // no chain or address filter is applied.
-  const hasPaymentFilter = chain != null || address != null;
-  const paidOrFreeResource: Prisma.ResourcesWhereInput = hasPaymentFilter
-    ? {
-        deprecatedAt: null,
-        response: { isNot: null },
-        accepts: { some: acceptsWhere },
-      }
-    : {
-        deprecatedAt: null,
-        OR: [
-          { response: { isNot: null }, accepts: { some: acceptsWhere } },
-          ...freeAuthModeFilters,
-        ],
-      };
+  const acceptsWhere: Prisma.AcceptsWhereInput = {
+    ...(address ? { payTo: address } : {}),
+    ...(chain ? { network: chain } : {}),
+  };
   const origins = await scanDb.resourceOrigin.findMany({
     where: {
       ...(originIds ? { id: { in: originIds } } : {}),
-      resources: { some: paidOrFreeResource },
+      resources: {
+        some: {
+          response: {
+            isNot: null,
+          },
+          accepts: {
+            some: acceptsWhere,
+          },
+        },
+      },
     },
     include: {
       resources: {
-        where: paidOrFreeResource,
-        orderBy: {
-          resource: 'asc',
+        where: {
+          response: {
+            isNot: null,
+          },
+          accepts: {
+            some: acceptsWhere,
+          },
         },
         include: {
           accepts: {
@@ -241,26 +165,7 @@ export const listOriginsWithResources = async (
     .map(origin => ({
       ...origin,
       resources: origin.resources.map(resource => {
-        // Free resources (siwx/public/apiKey) have no 402 response — treat
-        // them as successful with empty payment data. The !response guard
-        // defends against stale free markers on rows that later stored a
-        // 402 response.
-        if (isFreeResource(resource) && !resource.response) {
-          return {
-            ...resource,
-            success: true as const,
-            data: {} as ParsedX402Response,
-          };
-        }
         const response = parseX402Response(resource.response?.response);
-        if (!response.success) {
-          console.error(
-            `[listOriginsWithResources] parseX402Response failed for resource ${resource.id} (${resource.resource}):`,
-            JSON.stringify(response.errors),
-            'raw response:',
-            JSON.stringify(resource.response?.response)
-          );
-        }
         return {
           ...resource,
           ...response,
@@ -279,33 +184,23 @@ export const searchOrigins = async (
   input: z.input<typeof searchOriginsSchema>
 ) => {
   const { search, limit } = searchOriginsSchema.parse(input);
-  const acceptsWhere = getDisplayableAcceptsWhere({});
   return await scanDb.resourceOrigin.findMany({
     where: {
       origin: {
         contains: search,
-        mode: 'insensitive',
       },
       resources: {
         some: {
-          deprecatedAt: null,
           accepts: {
-            some: acceptsWhere,
+            some: {},
           },
         },
       },
     },
     include: {
       resources: {
-        where: {
-          deprecatedAt: null,
-          accepts: {
-            some: acceptsWhere,
-          },
-        },
         include: {
           accepts: {
-            where: acceptsWhere,
             select: {
               payTo: true,
             },
@@ -345,7 +240,6 @@ export const getOriginMetadata = async (id: string) => {
     where: { id },
     select: {
       resources: {
-        where: displayableResourceWhere,
         select: {
           tags: {
             select: {
@@ -353,7 +247,6 @@ export const getOriginMetadata = async (id: string) => {
             },
           },
           accepts: {
-            where: getDisplayableAcceptsWhere({}),
             select: {
               payTo: true,
             },
@@ -367,9 +260,7 @@ export const getOriginMetadata = async (id: string) => {
       },
       _count: {
         select: {
-          resources: {
-            where: displayableResourceWhere,
-          },
+          resources: true,
         },
       },
     },

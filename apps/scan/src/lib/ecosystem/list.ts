@@ -25,6 +25,7 @@ export const ecosystemItems: EcosystemItem[] = [
     logoUrl: 'https://www.x402.org/logos/aeon.png',
     websiteUrl: 'https://aeon.xyz/AIPayment',
     category: 'Services/Endpoints',
+    chains: ['avalanche', 'base', 'solana'],
   },
   {
     name: 'AurraCloud',
@@ -227,6 +228,7 @@ export const ecosystemItems: EcosystemItem[] = [
     logoUrl: 'https://www.x402.org/logos/payai.svg',
     websiteUrl: 'https://facilitator.payai.network',
     category: 'Facilitators',
+    chains: ['avalanche', 'base', 'polygon', 'solana'],
   },
   {
     name: 'Pinata',
@@ -318,10 +320,11 @@ export const ecosystemItems: EcosystemItem[] = [
     category: 'Facilitators',
   },
   {
-    name: 'x402scan',
-    description: 'An ecosystem explorer for x402 resources and analytics',
-    logoUrl: 'https://www.x402.org/logos/x402scan.png',
-    websiteUrl: 'https://x402scan.com',
+    name: 'Avax402',
+    description:
+      'Avalanche-first x402 ecosystem explorer for resources and analytics',
+    logoUrl: '/avalanche.png',
+    websiteUrl: 'https://github.com/TeneoProtocolAI/x402scan',
     category: 'Infrastructure & Tooling',
   },
   {

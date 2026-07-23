@@ -54,7 +54,6 @@ export const TestEndpointForm = () => {
     payToAddresses,
     recoveredAddresses,
     verifiedAddresses,
-    authModeMap,
   } = useDiscovery({
     url,
   });
@@ -99,11 +98,13 @@ export const TestEndpointForm = () => {
                 <p className="text-muted-foreground mt-1">
                   Implement a discovery document at{' '}
                   <code className="px-1 py-0.5 bg-muted rounded text-xs">
-                    /openapi.json
+                    /.well-known/x402
                   </code>{' '}
                   to enable automatic resource discovery.{' '}
                   <a
-                    href="/discovery/spec"
+                    href="https://github.com/TeneoProtocolAI/x402scan/blob/main/docs/DISCOVERY.md"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="underline hover:no-underline font-medium"
                   >
                     Learn more
@@ -233,7 +234,6 @@ export const TestEndpointForm = () => {
             resources={discoveryResources}
             resourceCount={discoveryResourceCount}
             discoveryError={discoveryError}
-            authModeMap={authModeMap}
             isRegisteringAll={false}
             mode="test"
             preview={discoveryPreview}

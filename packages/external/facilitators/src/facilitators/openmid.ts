@@ -11,7 +11,7 @@ export const openmidFacilitator = {
   id: 'openmid',
   metadata: {
     name: 'Openmid',
-    image: 'https://x402scan.com/openmid.svg',
+    image: '/openmid.svg',
     docsUrl: 'https://github.com/open-mid/8004-facilitator',
     color: '#cee9f0',
   },

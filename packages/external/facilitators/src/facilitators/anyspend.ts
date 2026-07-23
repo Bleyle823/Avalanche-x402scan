@@ -15,7 +15,7 @@ export const anyspendFacilitator = {
   id: 'anyspend',
   metadata: {
     name: 'AnySpend',
-    image: 'https://x402scan.com/anyspend.png',
+    image: '/anyspend.png',
     docsUrl: 'https://docs.b3.fun/anyspend/x402-overview',
     color: '#4299E1',
   },

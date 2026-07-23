@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react';
 
-import { Server, ExternalLink } from 'lucide-react';
+import { Server } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -9,24 +9,18 @@ import { Avatar } from '@/components/ui/avatar';
 
 import { OriginStats, LoadingOriginStats } from './stats';
 
-import { cleanExternalText, truncateAtDelimiter, cn } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 
 import { HeaderButtons, LoadingHeaderButtons } from './buttons';
 
 import type { RouterOutputs } from '@/trpc/client';
 import { X402V2Badge } from '@/app/(app)/_components/x402/v2-badge';
-import { ShareModal } from '../share-modal';
 
 interface Props {
   origin: NonNullable<RouterOutputs['public']['origins']['get']>;
 }
 
 export const HeaderCard: React.FC<Props> = ({ origin }) => {
-  const rawTitle = origin.title
-    ? cleanExternalText(origin.title)
-    : new URL(origin.origin).hostname;
-  const originTitle = truncateAtDelimiter(rawTitle);
-
   return (
     <Card className={cn('relative mt-10 md:mt-12')}>
       <Card className="absolute top-0 left-4 -translate-y-1/2 size-12 md:size-16 flex items-center justify-center border rounded-md overflow-hidden">
@@ -37,30 +31,25 @@ export const HeaderCard: React.FC<Props> = ({ origin }) => {
         />
       </Card>
       <div className="grid grid-cols-1 md:grid-cols-7">
-        <div className="flex flex-col gap-3 p-4 pt-8 md:pt-10 col-span-5">
-          <div className="space-y-1">
+        <div className="flex flex-col gap-4 p-4 pt-8 md:pt-10 col-span-5">
+          <div className="">
             <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-xl md:text-3xl font-bold wrap-break-word line-clamp-2 min-w-0">
+                {origin.title ?? new URL(origin.origin).hostname}
+              </h1>
+              {origin.hasX402V2Resource && (
+                <X402V2Badge className="mt-1 shrink-0" />
+              )}
+            </div>
+            <div className="flex items-center gap-2">
               <a
                 href={origin.origin}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 min-w-0 hover:opacity-80 transition-opacity"
+                className="text-sm font-bold font-mono text-muted-foreground hover:underline break-all"
               >
-                <h1 className="text-xl md:text-3xl font-bold wrap-break-word line-clamp-2 min-w-0">
-                  {originTitle}
-                </h1>
-                <ExternalLink className="size-4 md:size-5 text-muted-foreground shrink-0" />
+                {origin.origin}
               </a>
-              {origin.hasX402V2Resource && (
-                <X402V2Badge className="mt-1 shrink-0" />
-              )}
-              <div className="ml-auto shrink-0">
-                <ShareModal
-                  originTitle={originTitle}
-                  originId={origin.id}
-                  origin={origin}
-                />
-              </div>
             </div>
             <p
               className={cn(
@@ -70,12 +59,12 @@ export const HeaderCard: React.FC<Props> = ({ origin }) => {
                   : 'text-muted-foreground'
               )}
             >
-              {origin.description
-                ? cleanExternalText(origin.description)
-                : 'No Description'}
+              {origin.description ?? 'No Description'}
             </p>
           </div>
-          <HeaderButtons origin={origin} />
+          <Suspense fallback={<LoadingHeaderButtons />}>
+            <HeaderButtons origin={origin} />
+          </Suspense>
         </div>
         <div className="col-span-2">
           <Suspense fallback={<LoadingOriginStats />}>

@@ -7,17 +7,16 @@ import { DataTable } from '@/components/ui/data-table';
 import { columns } from './columns';
 import { useNetworksSorting } from '@/app/(app)/_contexts/sorting/networks/hook';
 import { useTimeRangeContext } from '@/app/(app)/_contexts/time-range/hook';
-import { useChain } from '@/app/(app)/_contexts/chain/hook';
+import { Chain } from '@/types/chain';
 
 export const NetworksTable: React.FC = () => {
   const { sorting } = useNetworksSorting();
   const { timeframe } = useTimeRangeContext();
-  const { chain } = useChain();
 
   const [networks] = api.networks.list.useSuspenseQuery({
     sorting,
     timeframe,
-    chain,
+    chain: Chain.AVALANCHE,
   });
 
   return (
@@ -27,6 +26,6 @@ export const NetworksTable: React.FC = () => {
 
 export const LoadingNetworksTable = () => {
   return (
-    <DataTable columns={columns} data={[]} isLoading loadingRowCount={4} />
+    <DataTable columns={columns} data={[]} isLoading loadingRowCount={1} />
   );
 };

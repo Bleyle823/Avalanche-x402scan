@@ -209,7 +209,7 @@ export const createColumns = (
     cell: ({ row }) => (
       <div className="text-center font-mono text-xs">
         {row.original.expiresAt
-          ? formatCompactAgo(row.original.expiresAt, { allowFuture: true })
+          ? formatCompactAgo(row.original.expiresAt)
           : 'Never'}
       </div>
     ),
@@ -275,20 +275,11 @@ export const createColumns = (
             <DropdownMenuItem
               onClick={() =>
                 void navigator.clipboard.writeText(
-                  `https://agentcash.dev?invite=${encodeURIComponent(row.original.code)}`
+                  `${window.location.origin}/mcp?invite=${encodeURIComponent(row.original.code)}`
                 )
               }
             >
               Copy Full URL
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() =>
-                void navigator.clipboard.writeText(
-                  `https://poncho.merit.systems?inviteCode=${encodeURIComponent(row.original.code)}`
-                )
-              }
-            >
-              Copy Poncho Invite URL
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

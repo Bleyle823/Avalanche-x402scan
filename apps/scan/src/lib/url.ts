@@ -3,18 +3,6 @@ export const getOriginFromUrl = (url: string) => {
 };
 
 /**
- * Normalize a resource URL to the canonical form stored in the DB.
- * Applies URL-encoding (via the URL constructor) and strips the query string.
- * Both registerResource and the deprecation allow-list must use this so their
- * string comparisons agree.
- */
-export const normalizeResourceUrl = (url: string): string => {
-  const u = new URL(url);
-  u.search = '';
-  return u.toString();
-};
-
-/**
  * Normalize a URL for comparison by removing trailing slashes
  * and normalizing the path.
  *
@@ -35,37 +23,3 @@ export const normalizeUrl = (url: string): string => {
     return url;
   }
 };
-
-/**
- * Check whether a concrete URL matches a discovered resource URL that may
- * contain OpenAPI path templates (e.g. /v1/candles/{coin}/{interval}).
- * Origins must match exactly; template segments ({...}) match any value.
- */
-export function urlMatchesDiscoveredResource(
-  inputUrl: string,
-  discoveredUrl: string
-): boolean {
-  try {
-    const input = new URL(inputUrl);
-    const discovered = new URL(discoveredUrl);
-
-    if (input.origin !== discovered.origin) return false;
-
-    const inputSegments = input.pathname.replace(/\/+$/, '').split('/');
-    const discoveredSegments = discovered.pathname
-      .replace(/\/+$/, '')
-      .split('/');
-
-    if (inputSegments.length !== discoveredSegments.length) return false;
-
-    return discoveredSegments.every((seg, i) => {
-      const decoded = decodeURIComponent(seg);
-      return (
-        (decoded.startsWith('{') && decoded.endsWith('}')) ||
-        seg === inputSegments[i]
-      );
-    });
-  } catch {
-    return false;
-  }
-}

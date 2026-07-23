@@ -16,7 +16,9 @@ export const baseCdpConfig: SyncConfig = {
   facilitators: FACILITATORS_BY_CHAIN(Network.BASE),
   buildQuery,
   transformResponse,
-  enabled: false,
-  machine: 'medium-1x',
+  enabled: Boolean(
+    process.env.CDP_API_KEY_ID && process.env.CDP_API_KEY_SECRET
+  ),
+  machine: 'large-2x',
   splitSyncByFacilitator: true,
 };

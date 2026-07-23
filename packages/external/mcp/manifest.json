@@ -1,16 +1,15 @@
 {
   "manifest_version": "0.3",
-  "name": "x402scan",
+  "name": "Avax402",
   "version": "0.0.2",
-  "description": "An MCP server for calling x402-protected APIs with automatic payment handling",
-  "long_description": "An MCP server for calling x402-protected APIs with automatic payment handling. It handles the authentication flow automatically and retries the request if it fails. It also handles the payment flow automatically and retries the request if it fails.",
+  "description": "An MCP server for calling x402-protected APIs with automatic payment handling (Avax402)",
+  "long_description": "Avax402 MCP: call x402-protected APIs with automatic payment handling. Handles authentication and payment flows automatically and retries when needed. Forked from Merit Systems x402scan.",
   "author": {
-    "name": "Merit Systems",
-    "email": "support@merit.systems",
-    "url": "https://merit.systems"
+    "name": "Avax402 maintainers",
+    "url": "https://github.com/TeneoProtocolAI/x402scan"
   },
-  "homepage": "https://x402scan.com",
-  "documentation": "https://x402scan.com/mcp",
+  "homepage": "https://github.com/TeneoProtocolAI/x402scan",
+  "documentation": "https://github.com/TeneoProtocolAI/x402scan/tree/main/packages/external/mcp",
   "icon": "icon.png",
   "server": {
     "type": "node",
@@ -46,7 +45,7 @@
     },
     {
       "name": "discover_resources",
-      "description": "Discover x402-protected resources from an origin. Fetches the /.well-known/x402 discovery document and optionally tests each resource to get pricing and requirements. Known default origins with resource packs: https://enrichx402.com (People + Org search, Google Maps, grok twitter search, exa web search, clado linkedin data, firecrawl web scrape, whitepages, email enrichment, hunter email verifier), https://stablestudio.io (generate images / videos)."
+      "description": "Discover x402-protected resources from an origin. Fetches the /.well-known/x402 discovery document and optionally tests each resource to get pricing and requirements. Known default origins with resource packs: https://enrichx402.com (People + Org search, Google Maps, grok twitter search, exa web search, clado linkedin data, firecrawl web scrape, whitepages), https://stablestudio.io (generate images / videos)."
     }
   ],
   "prompts_generated": true,
@@ -59,7 +58,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/merit-systems/x402scan/tree/main/packages/external/mcp"
+    "url": "https://github.com/TeneoProtocolAI/x402scan/tree/main/packages/external/mcp"
   },
   "user_config": {
     "invite_code": {

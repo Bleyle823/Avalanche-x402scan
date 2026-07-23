@@ -1,6 +1,6 @@
 import { parseChain } from './parse';
 
-import { getDataChainCookieServer } from '@/app/(app)/_contexts/chain/cookies/server';
+import { getDataChainForPageServer } from '@/app/(app)/_contexts/chain/cookies/server';
 
 import type { Chain } from '@/types/chain';
 
@@ -14,5 +14,5 @@ export const getChainForPage = async (
       return parsedChain;
     }
   }
-  return await getDataChainCookieServer();
+  return await getDataChainForPageServer();
 };

@@ -5,11 +5,11 @@ import {
   http,
   injected,
 } from 'wagmi';
-import { base } from 'wagmi/chains';
+import { avalanche, base } from 'wagmi/chains';
 
 import { createCDPEmbeddedWalletConnector } from '@coinbase/cdp-wagmi';
 
-import { cdpConfig } from '../cdp/config';
+import { cdpConfig, isCdpConfigured } from '../cdp/config';
 
 import { env } from '@/env';
 
@@ -27,15 +27,24 @@ const createCDPConnector = () =>
 export const createWagmiConfig = () => {
   const isServer = typeof window === 'undefined';
 
+  const avalancheRpc =
+    env.NEXT_PUBLIC_AVALANCHE_RPC_URL ?? 'https://api.avax.network/ext/bc/C/rpc';
+
+  const connectors =
+    isServer || !isCdpConfigured
+      ? [injected()]
+      : [injected(), createCDPConnector()];
+
   return createConfig({
-    chains: [base],
+    chains: [avalanche, base],
     storage: createStorage({
       storage: cookieStorage,
     }),
     transports: {
+      [avalanche.id]: http(avalancheRpc),
       [base.id]: http(env.NEXT_PUBLIC_BASE_RPC_URL),
     },
-    connectors: isServer ? [injected()] : [injected(), createCDPConnector()],
+    connectors,
     ssr: true,
   });
 };

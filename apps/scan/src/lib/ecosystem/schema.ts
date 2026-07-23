@@ -16,6 +16,7 @@ export const ecosystemItemSchema = z.object({
   logoUrl: z.string().transform(path => `https://www.x402.org${path}`),
   websiteUrl: z.url(),
   category: z.enum(ecosystemCategories),
+  chains: z.array(z.string()).optional(),
 });
 
 export type EcosystemItem = z.infer<typeof ecosystemItemSchema>;

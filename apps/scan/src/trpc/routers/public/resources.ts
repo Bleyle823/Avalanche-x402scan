@@ -1,7 +1,5 @@
 import z from 'zod';
-import { revalidatePath } from 'next/cache';
 
-import { resourceKey } from '@/lib/resource-key';
 import {
   createTRPCRouter,
   paginatedProcedure,
@@ -22,9 +20,10 @@ import { scanDb } from '@x402scan/scan-db';
 
 import { mixedAddressSchema } from '@/lib/schemas';
 
-import { registerEndpoint } from '@/lib/discovery/register-endpoint';
-import { registerResourcesFromDiscovery } from '@/lib/discovery/register-origin';
-import { urlMatchesDiscoveredResource } from '@/lib/url';
+import { Methods } from '@/types/x402';
+
+import { registerResource } from '@/lib/resources';
+import { extractX402Data } from '@/lib/x402';
 import { TRPCError } from '@trpc/server';
 import {
   listResourceTags,
@@ -34,6 +33,7 @@ import {
 
 import { convertTokenAmount } from '@/lib/token';
 import { usdc } from '@/lib/tokens/usdc';
+import { getOriginFromUrl, normalizeUrl } from '@/lib/url';
 import { fetchDiscoveryDocument } from '@/services/discovery';
 import {
   getResourceVerificationStatus,
@@ -42,7 +42,7 @@ import {
 
 import type { Prisma } from '@x402scan/scan-db';
 import type { SupportedChain } from '@/types/chain';
-import { verifyAnyOwnershipProof } from '@/lib/ownership-proof';
+import type { DiscoveryInfo } from '@/types/discovery';
 
 export const resourcesRouter = createTRPCRouter({
   get: publicProcedure.input(z.string()).query(async ({ input }) => {
@@ -81,16 +81,11 @@ export const resourcesRouter = createTRPCRouter({
               desc: z.boolean(),
             })
             .optional(),
-          includeDeprecated: z.boolean().optional(),
         })
       )
       .query(async ({ input, ctx: { pagination } }) => {
         return await listResourcesWithPagination(
-          {
-            where: input.where,
-            sorting: input.sorting,
-            includeDeprecated: input.includeDeprecated,
-          },
+          { where: input.where, sorting: input.sorting },
           pagination
         );
       }),
@@ -141,63 +136,141 @@ export const resourcesRouter = createTRPCRouter({
       })
     )
     .mutation(async ({ input }) => {
-      const origin = new URL(input.url).origin;
-      const discoveryResult = await fetchDiscoveryDocument(origin);
+      let parseErrorData: {
+        parseErrors: string[];
+        data: unknown;
+      } | null = null;
 
-      if (!discoveryResult.success) {
-        return {
-          success: false as const,
-          error: {
-            type: 'noDiscovery' as const,
-            message:
-              discoveryResult.error ??
-              'No discovery document found. Add an openapi.json to your origin to register endpoints.',
-          },
-        };
-      }
+      for (const method of [Methods.POST, Methods.GET]) {
+        // ping resource
+        const response = await fetch(
+          input.url.replace('{', '').replace('}', ''),
+          {
+            method,
+            headers:
+              method === Methods.POST
+                ? {
+                    ...input.headers,
+                    'Content-Type': 'application/json',
+                    'Cache-Control': 'no-cache',
+                  }
+                : { ...input.headers, 'Cache-Control': 'no-cache' },
+            body: input.body
+              ? JSON.stringify(input.body)
+              : method === Methods.POST
+                ? '{}'
+                : undefined,
+            cache: 'no-store',
+          }
+        );
 
-      const urlInSpec = discoveryResult.resources.some(r =>
-        urlMatchesDiscoveredResource(input.url.toString(), r.url)
-      );
-
-      if (!urlInSpec) {
-        return {
-          success: false as const,
-          error: {
-            type: 'notInSpec' as const,
-            message:
-              "This endpoint is not listed in the origin's openapi.json. Add it to the spec before registering.",
-          },
-        };
-      }
-
-      const result = await registerEndpoint(input.url.toString());
-      try {
-        if (result.success && result.resource?.origin?.id) {
-          revalidatePath(`/server/${result.resource.origin.id}`);
+        // if it doesn't respond with a 402, continue to try next method
+        if (response.status !== 402) {
+          continue;
         }
-      } catch (e) {
-        console.error('revalidatePath failed:', e);
+
+        // Extract x402 data (handles v2 header and v1 body, with JSON parse fallback)
+        const x402Data = await extractX402Data(response);
+
+        const result = await registerResource(input.url.toString(), x402Data);
+
+        if (result.success === false) {
+          if (result.error.type === 'parseResponse') {
+            parseErrorData = {
+              data: result.data,
+              parseErrors: result.error.parseErrors,
+            };
+            continue;
+          } else {
+            // Continue trying other methods instead of returning immediately
+            parseErrorData = {
+              data: result.data ?? null,
+              parseErrors:
+                'parseErrors' in result.error &&
+                Array.isArray(result.error.parseErrors)
+                  ? result.error.parseErrors
+                  : [JSON.stringify(result.error)],
+            };
+            continue;
+          }
+        }
+
+        // Check for additional resources via discovery
+        const origin = getOriginFromUrl(input.url);
+        let discovery: DiscoveryInfo = {
+          found: false,
+          otherResourceCount: 0,
+          origin,
+        };
+
+        try {
+          const discoveryResult = await fetchDiscoveryDocument(origin);
+          if (
+            discoveryResult.success &&
+            Array.isArray(discoveryResult.resources)
+          ) {
+            // Filter out the URL that was just registered (normalize URLs for comparison)
+            const inputUrlStr = String(input.url);
+            const normalizedInputUrl = normalizeUrl(inputUrlStr);
+            const otherResources = discoveryResult.resources.filter(r => {
+              if (
+                !r ||
+                typeof r !== 'object' ||
+                !('url' in r) ||
+                typeof r.url !== 'string'
+              ) {
+                return false;
+              }
+              const resourceUrl = String(r.url);
+              return normalizeUrl(resourceUrl) !== normalizedInputUrl;
+            });
+            discovery = {
+              found: true,
+              source: discoveryResult.source,
+              otherResourceCount: otherResources.length,
+              origin,
+              resources: otherResources.map(r => r.url),
+            };
+          }
+        } catch {
+          // Discovery check failed, continue without discovery info
+        }
+
+        return {
+          ...result,
+          methodUsed: method,
+          discovery,
+        };
       }
-      return result;
+
+      if (parseErrorData) {
+        return {
+          success: false as const,
+          data: parseErrorData.data,
+          error: {
+            type: 'parseErrors' as const,
+            parseErrors: parseErrorData.parseErrors,
+          },
+        };
+      }
+
+      return {
+        success: false as const,
+        error: {
+          type: 'no402' as const,
+        },
+        type: 'no402' as const,
+      };
     }),
 
   /**
    * Register all x402 resources discovered from an origin.
    * Uses DNS TXT records (_x402.{hostname}) or /.well-known/x402 for discovery.
-   *
-   * SECURITY: Advisory data (payTo addresses, schemas, etc.) is never accepted
-   * from the client. If a probeSessionId is provided, the server reads cached
-   * probe results that it wrote during the batch test. This prevents payment
-   * redirection attacks where a malicious client substitutes payTo addresses.
    */
   registerFromOrigin: publicProcedure
     .input(
       z.object({
         origin: z.url(),
-        /** Server-side probe session from the batch test. URLs with a cached
-         *  probe result skip re-probing — avoids rate limiting on registration. */
-        probeSessionId: z.string().uuid().optional(),
       })
     )
     .mutation(async ({ input }) => {
@@ -213,37 +286,145 @@ export const resourcesRouter = createTRPCRouter({
         };
       }
 
-      const result = await registerResourcesFromDiscovery(
-        discoveryResult.resources,
-        discoveryResult.source,
-        discoveryResult.info,
-        input.probeSessionId,
-        discoveryResult.contactEmail
+      // Helper to extract error message
+      function getErrorMessage(err: unknown): string {
+        if (typeof err === 'string') return err;
+        if (!err || typeof err !== 'object') return 'Unknown error';
+
+        if ('type' in err && typeof err.type === 'string') {
+          const details: string[] = [];
+          if ('parseErrors' in err && Array.isArray(err.parseErrors)) {
+            details.push(...(err.parseErrors as string[]));
+          } else if ('upsertErrors' in err && Array.isArray(err.upsertErrors)) {
+            details.push(...(err.upsertErrors as string[]));
+          }
+          return details.length > 0
+            ? `${err.type}: ${details.join(', ')}`
+            : err.type;
+        }
+
+        return 'Unknown error';
+      }
+
+      const results = await Promise.allSettled(
+        discoveryResult.resources.map(async resource => {
+          const resourceUrl = resource.url;
+          // Always try both POST and GET to find which method works
+          const methodsToTry = [Methods.POST, Methods.GET];
+
+          let lastError = 'No 402 response';
+          let lastStatus: number | undefined;
+          const errors: string[] = [];
+
+          for (const method of methodsToTry) {
+            try {
+              const response = await fetch(resourceUrl, {
+                method,
+                headers:
+                  method === Methods.POST
+                    ? {
+                        'Content-Type': 'application/json',
+                        'Cache-Control': 'no-cache',
+                      }
+                    : { 'Cache-Control': 'no-cache' },
+                body: method === Methods.POST ? '{}' : undefined,
+                signal: AbortSignal.timeout(15000),
+                cache: 'no-store',
+              });
+
+              lastStatus = response.status;
+
+              if (response.status === 402) {
+                // Extract x402 data (handles v2 header and v1 body, with JSON parse fallback)
+                const x402Data = await extractX402Data(response);
+                const result = await registerResource(resourceUrl, x402Data);
+
+                // If registration succeeded, return it
+                if (result.success) {
+                  return result;
+                }
+
+                // Registration failed, capture error but continue trying other methods
+                const errorMsg =
+                  getErrorMessage(result.error) || 'Registration failed';
+                errors.push(`${method}: ${errorMsg}`);
+                lastError = errors.join('; ');
+                // Continue to try next method - don't break
+              } else {
+                const errorMsg = `Expected 402, got ${response.status}`;
+                errors.push(`${method}: ${errorMsg}`);
+                lastError = errors.join('; ');
+              }
+            } catch (err) {
+              const errorMsg =
+                err instanceof Error ? err.message : 'Request failed';
+              errors.push(`${method}: ${errorMsg}`);
+              lastError = errors.join('; ');
+            }
+          }
+
+          return {
+            success: false as const,
+            url: resourceUrl,
+            error: lastError,
+            status: lastStatus,
+          };
+        })
       );
 
-      // Public/apiKey catalog rows only register alongside paid/SIWX
-      // resources, so this gate stays on those two counts.
-      if (result.registered === 0 && result.siwx === 0) {
-        return {
-          success: false as const,
-          error: {
-            type: 'noValidResources' as const,
-            message:
-              'No valid x402 or free (SIWX) resources were found for this origin. Add at least one resource that passes validation to complete registration.',
-          },
-          result,
-        };
-      }
+      // Separate successful and failed results with details
+      const successfulResults: { url: string }[] = [];
+      const failedResults: { url: string; error: string; status?: number }[] =
+        [];
+      let originId: string | undefined;
 
-      try {
-        if (result.originId) {
-          revalidatePath(`/server/${result.originId}`);
+      for (let i = 0; i < results.length; i++) {
+        const result = results[i];
+        const resourceUrl = discoveryResult.resources[i]?.url ?? 'unknown';
+
+        if (!result) continue;
+
+        if (result.status === 'fulfilled' && result.value) {
+          const value = result.value;
+          if ('success' in value && value.success) {
+            successfulResults.push({
+              url: resourceUrl,
+            });
+            // Capture origin ID from the first successful registration
+            if (
+              !originId &&
+              'resource' in value &&
+              value.resource?.origin?.id
+            ) {
+              originId = value.resource.origin.id;
+            }
+          } else if ('success' in value && !value.success) {
+            failedResults.push({
+              url: resourceUrl,
+              error: value.error,
+              status: 'status' in value ? value.status : undefined,
+            });
+          }
+        } else if (result.status === 'rejected') {
+          failedResults.push({
+            url: resourceUrl,
+            error:
+              result.reason instanceof Error
+                ? result.reason.message
+                : 'Promise rejected',
+          });
         }
-      } catch (e) {
-        console.error('revalidatePath failed:', e);
       }
 
-      return { success: true as const, ...result };
+      return {
+        success: true as const,
+        registered: successfulResults.length,
+        failed: failedResults.length,
+        total: results.length,
+        source: discoveryResult.source,
+        failedDetails: failedResults,
+        originId,
+      };
     }),
 
   /**
@@ -276,52 +457,36 @@ export const resourcesRouter = createTRPCRouter({
         source: discoveryResult.source,
         resourceCount: discoveryResult.resources.length,
         resources: discoveryResult.resources,
+        discoveryUrls: discoveryResult.discoveryUrls,
         ownershipProofs: discoveryResult.ownershipProofs,
-        contactEmail: discoveryResult.contactEmail,
       };
     }),
 
   /**
-   * Check which resources are already registered.
-   * Accepts resources with optional method for compound-key matching.
+   * Check which URLs are already registered.
    */
   checkRegistered: publicProcedure
     .input(
       z.object({
-        resources: z
-          .array(
-            z.object({
-              url: z.string().url(),
-              method: z.string().optional(),
-            })
-          )
-          .max(50),
+        urls: z.array(z.string().url()).max(50),
       })
     )
     .query(async ({ input }) => {
       const registered = await scanDb.resources.findMany({
         where: {
-          OR: input.resources.map(r => ({
-            resource: r.url,
-            ...(r.method ? { method: r.method } : {}),
-          })),
+          resource: {
+            in: input.urls,
+          },
         },
         select: {
           resource: true,
-          method: true,
         },
       });
 
-      const registeredKeys = new Set(
-        registered.map(r => resourceKey(r.resource, r.method))
-      );
+      const registeredUrls = new Set(registered.map(r => r.resource));
       return {
-        registered: input.resources
-          .filter(r => registeredKeys.has(resourceKey(r.url, r.method)))
-          .map(r => r.url),
-        unregistered: input.resources
-          .filter(r => !registeredKeys.has(resourceKey(r.url, r.method)))
-          .map(r => r.url),
+        registered: input.urls.filter(url => registeredUrls.has(url)),
+        unregistered: input.urls.filter(url => !registeredUrls.has(url)),
       };
     }),
 
@@ -338,6 +503,8 @@ export const resourcesRouter = createTRPCRouter({
       })
     )
     .query(async ({ input }) => {
+      const { verifyAnyOwnershipProof } = await import('@/lib/ownership-proof');
+
       const result = await verifyAnyOwnershipProof(
         input.ownershipProofs,
         input.origin,

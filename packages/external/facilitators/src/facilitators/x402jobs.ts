@@ -11,7 +11,7 @@ export const x402jobsFacilitator = {
   id: 'x402jobs',
   metadata: {
     name: 'x402 Jobs',
-    image: 'https://x402scan.com/x402jobs.svg',
+    image: '/x402jobs.svg',
     docsUrl: 'https://www.x402.jobs',
     color: '#14B8A6',
   },

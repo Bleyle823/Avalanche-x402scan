@@ -1,13 +1,19 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
-import Image from 'next/image';
+import { useState, useEffect } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import { Sparkles, Zap, BookOpen, Layers } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { Button } from '@/components/ui/button';
 
-const STORAGE_KEY = 'x402scan-hide-agentcash-announcement';
+const STORAGE_KEY = 'x402scan-hide-v2-announcement';
 
-export const AgentCashAnnouncementBanner = () => {
+export const V2AnnouncementBanner = () => {
   const [isDismissed, setIsDismissed] = useState(true); // Default to true to avoid flash
 
   useEffect(() => {
@@ -32,45 +38,71 @@ export const AgentCashAnnouncementBanner = () => {
   return (
     <div className="border border-primary/40 bg-primary/5 p-4 rounded-md flex flex-col md:flex-row md:items-center gap-4 md:justify-between relative">
       <div className="flex items-center gap-4 pr-6 md:pr-0">
-        <Image
-          src="/agentcash-light.svg"
-          alt="AgentCash"
-          width={32}
-          height={32}
-          className="shrink-0 block dark:hidden"
-        />
-        <Image
-          src="/agentcash-dark.svg"
-          alt="AgentCash"
-          width={32}
-          height={32}
-          className="shrink-0 hidden dark:block"
-        />
+        <Sparkles className="size-8 text-primary shrink-0" />
         <div className="flex flex-col">
           <h2 className="text-base md:text-lg font-bold text-primary">
-            Introducing AgentCash
+            Introducing Avax402
           </h2>
           <p className="text-xs md:text-sm text-muted-foreground">
-            The x402 wallet for your AI agent. One balance for any x402 API. We
-            are giving away $100k in sign up bonuses.
+            Avalanche-first x402 explorer with native v2 support, faster
+            performance, and a new discovery standard.
           </p>
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        <Button size="sm" asChild>
-          <Link
-            href="https://agentcash.dev/onboard"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Try AgentCash
-          </Link>
-        </Button>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button size="sm">Learn more</Button>
+          </PopoverTrigger>
+          <PopoverContent>
+            <div className="flex flex-col gap-2 text-sm md:mr-6 shrink-0">
+              <MoreInfoBullet
+                Icon={Layers}
+                text="Native support for x402 v2 resources and facilitators"
+              />
+              <MoreInfoBullet
+                Icon={BookOpen}
+                text={
+                  <>
+                    New Discovery Standard —{' '}
+                    <Link
+                      href="https://github.com/TeneoProtocolAI/x402scan/blob/main/docs/DISCOVERY.md"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline hover:text-primary/80"
+                    >
+                      read the docs
+                    </Link>
+                  </>
+                }
+              />
+              <MoreInfoBullet
+                Icon={Zap}
+                text="Avax402 stability and performance improvements"
+              />
+            </div>
+          </PopoverContent>
+        </Popover>
         <Button size="sm" variant="outline" onClick={handleDismiss}>
           Close
         </Button>
       </div>
+    </div>
+  );
+};
+
+const MoreInfoBullet = ({
+  Icon,
+  text,
+}: {
+  Icon: LucideIcon;
+  text: React.ReactNode;
+}) => {
+  return (
+    <div className="flex items-center gap-3">
+      <Icon className="size-4 text-primary shrink-0 mt-0.5" />
+      <span className="text-muted-foreground">{text}</span>
     </div>
   );
 };

@@ -16,15 +16,11 @@ export type Facilitator = FacilitatorMetadata & {
 };
 
 const chainMap: Record<FacilitatorsNetwork, Chain> = {
+  [FacilitatorsNetwork.AVALANCHE]: Chain.AVALANCHE,
   [FacilitatorsNetwork.BASE]: Chain.BASE,
   [FacilitatorsNetwork.POLYGON]: Chain.POLYGON,
   [FacilitatorsNetwork.SOLANA]: Chain.SOLANA,
 };
-
-function parseFacilitatorAddress(address: string): MixedAddress | null {
-  const parsed = mixedAddressSchema.safeParse(address);
-  return parsed.success ? parsed.data : null;
-}
 
 export const facilitators: Facilitator[] = allFacilitators.map(f => ({
   id: f.id,
@@ -33,10 +29,7 @@ export const facilitators: Facilitator[] = allFacilitators.map(f => ({
   addresses: Object.entries(f.addresses).reduce(
     (acc, [network, configs]) => {
       const scanChain = chainMap[network as FacilitatorsNetwork];
-      acc[scanChain] = configs.flatMap(c => {
-        const address = parseFacilitatorAddress(c.address);
-        return address ? [address] : [];
-      });
+      acc[scanChain] = configs.map(c => c.address as MixedAddress);
       return acc;
     },
     {} as Partial<Record<Chain, MixedAddress[]>>
@@ -50,5 +43,7 @@ export const facilitatorIdMap = new Map<FacilitatorId, Facilitator>(
 );
 
 export const facilitatorAddresses = facilitators.flatMap(f =>
-  Object.values(f.addresses).flat()
+  Object.values(f.addresses)
+    .flat()
+    .map(address => mixedAddressSchema.parse(address))
 );

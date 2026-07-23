@@ -4,7 +4,7 @@ import { Prisma } from '@x402scan/scan-db';
 import { baseBucketedQuerySchema } from '../schemas';
 import { createCachedArrayQuery, createStandardCacheKey } from '@/lib/cache';
 import { queryRaw } from '@/services/transfers/client';
-import { Chain } from '@/types/chain';
+import { SUPPORTED_CHAINS } from '@/types/chain';
 import { getMaterializedViewSuffix } from '@/lib/time-range';
 
 export const bucketedNetworksStatisticsInputSchema = baseBucketedQuerySchema;
@@ -33,8 +33,10 @@ const getBucketedNetworksStatisticsUncached = async (
   const mvTimeframe = getMaterializedViewSuffix(timeframe);
   const tableName = `stats_buckets_${mvTimeframe}`;
 
-  // If a specific chain is requested, only include that one, otherwise all chains
-  const chains = chain ? [chain] : Object.values(Chain);
+  // Networks tab compares chains — always include all supported networks in the series.
+  const chains = chain
+    ? [chain]
+    : [...SUPPORTED_CHAINS];
 
   // Build WHERE clause for materialized view
   const conditions: Prisma.Sql[] = [Prisma.sql`WHERE 1=1`];

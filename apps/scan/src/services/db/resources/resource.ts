@@ -4,15 +4,14 @@ import { getOriginFromUrl } from '@/lib/url';
 import { z } from 'zod';
 import { toPaginatedResponse } from '@/lib/pagination';
 
-import { supportedChainSchema } from '@/lib/schemas';
+import { mixedAddressSchema, supportedChainSchema } from '@/lib/schemas';
 
 import { SUPPORTED_CHAINS } from '@/types/chain';
-
-import { upsertResourceSchema } from './resource-schema';
-import { ensureOriginExists, freeAuthModeFilters } from './origin';
+import { ChainIdToNetwork } from 'x402/types';
 
 import type { PaginatedQueryParams } from '@/lib/pagination';
 import type { AcceptsNetwork, Prisma } from '@x402scan/scan-db';
+import type { OutputSchema } from '@/lib/x402';
 import type { SupportedChain } from '@/types/chain';
 
 import {
@@ -21,7 +20,54 @@ import {
   createStandardCacheKey,
 } from '@/lib/cache';
 
-export { upsertResourceSchema };
+export const upsertResourceSchema = z.object({
+  resource: z.string(),
+  type: z.enum(['http']),
+  x402Version: z.number(),
+  lastUpdated: z.coerce.date(),
+  metadata: z.record(z.string(), z.any()).optional(),
+  accepts: z.array(
+    z.object({
+      scheme: z.enum(['exact']),
+      network: z.union([
+        z.enum([
+          'base_sepolia',
+          'avalanche_fuji',
+          'base',
+          'sei',
+          'sei_testnet',
+          'avalanche',
+          'iotex',
+          'solana_devnet',
+          'solana',
+        ]),
+        z
+          .string()
+          .refine(v => {
+            return (
+              v.startsWith('eip155:') &&
+              !!ChainIdToNetwork[Number(v.split(':')[1])]
+            );
+          })
+          .transform(
+            v =>
+              ChainIdToNetwork[Number(v.split(':')[1])]!.replace(
+                '-',
+                '_'
+              ) as AcceptsNetwork
+          ),
+      ]),
+      payTo: mixedAddressSchema,
+      description: z.string().optional().default(''),
+      maxAmountRequired: z.string(),
+      mimeType: z.string().optional().default(''),
+      maxTimeoutSeconds: z.number(),
+      asset: z.string(),
+      outputSchema: z.custom<OutputSchema>().optional(),
+      extra: z.record(z.string(), z.any()).optional(),
+    })
+  ),
+});
 
 export const upsertResource = async (
   resourceInput: z.input<typeof upsertResourceSchema>
@@ -37,56 +83,26 @@ export const upsertResource = async (
   const unsupportedAccepts = baseResource.accepts.filter(
     accept => !SUPPORTED_CHAINS.includes(accept.network as SupportedChain)
   );
-  if (supportedAccepts.length === 0) {
-    return;
-  }
   const originStr = getOriginFromUrl(baseResource.resource);
-
   return await scanDb.$transaction(async tx => {
-    await ensureOriginExists(tx, originStr);
-
-    // Merge new metadata with existing to avoid clobbering fields set by a
-    // different registration path (e.g. free registration sets authMode on
-    // the same URL-keyed row) — but always drop a free authMode marker:
-    // this function only runs for paid registrations, and a row with Accepts
-    // must not keep rendering as a free catalog entry.
-    let mergedMetadata = baseResource.metadata;
-    const existing = await tx.resources.findUnique({
-      where: {
-        resource_method: {
-          resource: baseResource.resource,
-          method: baseResource.method,
-        },
-      },
-      select: { metadata: true },
-    });
-    if (
-      existing?.metadata &&
-      typeof existing.metadata === 'object' &&
-      !Array.isArray(existing.metadata)
-    ) {
-      const existingRest = { ...existing.metadata };
-      delete existingRest.authMode;
-      mergedMetadata = { ...existingRest, ...(baseResource.metadata ?? {}) };
-    }
-
     const { origin, ...resource } = await tx.resources.upsert({
       where: {
-        resource_method: {
-          resource: baseResource.resource,
-          method: baseResource.method,
-        },
+        resource: baseResource.resource,
       },
       create: {
         resource: baseResource.resource,
-        method: baseResource.method,
         type: baseResource.type,
         x402Version: baseResource.x402Version,
         lastUpdated: baseResource.lastUpdated,
         metadata: baseResource.metadata,
         origin: {
-          connect: {
-            origin: originStr,
+          connectOrCreate: {
+            where: {
+              origin: originStr,
+            },
+            create: {
+              origin: originStr,
+            },
           },
         },
       },
@@ -94,9 +110,7 @@ export const upsertResource = async (
         type: baseResource.type,
         x402Version: baseResource.x402Version,
         lastUpdated: baseResource.lastUpdated,
-        metadata: mergedMetadata,
-        // Clear deprecatedAt when resource is re-registered (un-deprecate)
-        deprecatedAt: null,
+        metadata: baseResource.metadata,
         origin: {
           connect: {
             origin: originStr,
@@ -186,11 +200,7 @@ export const listResourcesUncached = async (
   where?: Prisma.ResourcesWhereInput
 ) => {
   return await scanDb.resources.findMany({
-    where: {
-      ...where,
-      // Exclude deprecated resources by default
-      deprecatedAt: null,
-    },
+    where,
     orderBy: [
       { invocations: { _count: 'desc' } },
       { tags: { _count: 'desc' } },
@@ -214,14 +224,10 @@ interface ResourceSorting {
 }
 
 export const listResourcesWithPaginationUncached = async (
-  input: {
-    where?: Prisma.ResourcesWhereInput;
-    sorting?: ResourceSorting;
-    includeDeprecated?: boolean;
-  },
+  input: { where?: Prisma.ResourcesWhereInput; sorting?: ResourceSorting },
   pagination: PaginatedQueryParams
 ) => {
-  const { where, sorting, includeDeprecated } = input;
+  const { where, sorting } = input;
   const { page, page_size } = pagination;
 
   // Default sorting
@@ -233,18 +239,12 @@ export const listResourcesWithPaginationUncached = async (
       ? { lastUpdated: sortConfig.desc ? 'desc' : 'asc' }
       : { toolCalls: { _count: sortConfig.desc ? 'desc' : 'asc' } };
 
-  // Exclude deprecated resources by default
-  const whereWithDeprecation: Prisma.ResourcesWhereInput = {
-    ...where,
-    ...(includeDeprecated ? {} : { deprecatedAt: null }),
-  };
-
   const [count, resources] = await Promise.all([
     scanDb.resources.count({
-      where: whereWithDeprecation,
+      where,
     }),
     scanDb.resources.findMany({
-      where: whereWithDeprecation,
+      where,
       include: {
         accepts: true,
         origin: true,
@@ -284,7 +284,6 @@ export const listResourcesWithPagination = createCachedPaginatedQuery({
 export const getResourceByAddress = async (address: string) => {
   return await scanDb.resources.findFirst({
     where: {
-      deprecatedAt: null,
       accepts: {
         some: {
           payTo: address.toLowerCase(),
@@ -300,41 +299,31 @@ export const searchResourcesSchema = z.object({
   tagIds: z.array(z.string()).optional(),
   resourceIds: z.array(z.string()).optional(),
   showExcluded: z.boolean().optional().default(false),
-  showDeprecated: z.boolean().optional().default(false),
   chains: z.array(supportedChainSchema).optional(),
 });
 
 const searchResourcesUncached = async (
   input: z.infer<typeof searchResourcesSchema>
 ) => {
-  const {
-    search,
-    limit,
-    tagIds,
-    resourceIds,
-    showExcluded,
-    showDeprecated,
-    chains,
-  } = input;
-  const acceptsFilter: Prisma.AcceptsWhereInput =
-    chains !== undefined ? { network: { in: chains } } : {};
+  const { search, limit, tagIds, resourceIds, showExcluded, chains } = input;
   return await scanDb.resources.findMany({
     where: {
-      // Include paid resources (with accepts) and free resources
-      // (siwx/public/apiKey). When filtering by chain, free resources are
-      // excluded since they have no chain-specific payment options.
-      ...(chains !== undefined
-        ? { accepts: { some: acceptsFilter } }
-        : {
-            OR: [{ accepts: { some: {} } }, ...freeAuthModeFilters],
-          }),
+      accepts: {
+        some:
+          chains !== undefined
+            ? {
+                network: {
+                  in: chains,
+                },
+              }
+            : {},
+      },
       ...(search
         ? {
             OR: [
               {
                 resource: {
                   contains: search,
-                  mode: 'insensitive',
                 },
               },
               {
@@ -362,7 +351,6 @@ const searchResourcesUncached = async (
       ...(tagIds ? { tags: { some: { tagId: { in: tagIds } } } } : undefined),
       ...(resourceIds ? { id: { in: resourceIds } } : undefined),
       ...(!showExcluded ? { excluded: { is: null } } : {}),
-      ...(!showDeprecated ? { deprecatedAt: null } : {}),
     },
     include: {
       origin: true,
@@ -397,66 +385,10 @@ export const listResourcesForTools = async (resourceIds: string[]) => {
     where: {
       id: { in: resourceIds },
       excluded: { is: null },
-      deprecatedAt: null,
     },
     include: {
       accepts: true,
       requestMetadata: true,
     },
   });
-};
-
-/**
- * Deprecate resources that are no longer in the discovery document.
- * Sets deprecatedAt to now() for resources not in the provided URLs list.
- *
- * Safety checks:
- * - If activeResourceUrls is empty, no deprecation occurs (discovery failure).
- * - If ALL active resources would be deprecated, no deprecation occurs (likely
- *   a URL normalization mismatch rather than a legitimate removal of every endpoint).
- */
-export const deprecateStaleResources = async (
-  originId: string,
-  activeResources: { url: string; method: string }[]
-) => {
-  if (activeResources.length === 0) {
-    return 0;
-  }
-
-  // Fetch all non-deprecated resources for this origin with a simple indexed query.
-  // Compare in application code to find stale ones — avoids complex Prisma NOT/OR
-  // patterns that may generate unexpected SQL.
-  const allResources = await scanDb.resources.findMany({
-    where: { originId, deprecatedAt: null },
-    select: { id: true, resource: true, method: true },
-  });
-
-  if (allResources.length === 0) {
-    return 0;
-  }
-
-  const activeKeys = new Set(activeResources.map(r => `${r.method}::${r.url}`));
-  const staleIds = allResources
-    .filter(r => !activeKeys.has(`${r.method}::${r.resource}`))
-    .map(r => r.id);
-
-  if (staleIds.length === 0) {
-    return 0;
-  }
-
-  // Safety: if we'd deprecate everything, it's almost certainly a bug
-  // (URL normalization mismatch), not the origin removing all endpoints.
-  if (staleIds.length === allResources.length) {
-    console.warn(
-      `[deprecateStaleResources] Skipping: would deprecate all ${allResources.length} active resources for origin ${originId}. Likely a URL normalization mismatch.`
-    );
-    return 0;
-  }
-
-  const result = await scanDb.resources.updateMany({
-    where: { id: { in: staleIds } },
-    data: { deprecatedAt: new Date() },
-  });
-
-  return result.count;
 };

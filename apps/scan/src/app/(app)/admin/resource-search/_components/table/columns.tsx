@@ -3,7 +3,6 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { Globe, TrendingUp, Zap, CheckCircle, Filter } from 'lucide-react';
 import type { FilteredSearchResult } from '@/services/resource-search/types';
-import { cleanExternalText } from '@/lib/utils';
 import { HeaderCell } from '@/components/ui/data-table/header-cell';
 import { ResourceSearchSortingContext } from '@/app/(app)/_contexts/sorting/resource-search/context';
 
@@ -55,7 +54,7 @@ export const createColumns = (): ExtendedColumnDef<FilteredSearchResult>[] => [
         matchPercentage === 100
           ? 'bg-green-500/10 text-green-500 border-green-500/20'
           : matchPercentage >= 60
-            ? 'bg-primary/10 text-primary border-primary/20'
+            ? 'bg-blue-500/10 text-blue-500 border-blue-500/20'
             : matchPercentage >= 40
               ? 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20'
               : 'bg-red-500/10 text-red-500 border-red-500/20';
@@ -95,9 +94,7 @@ export const createColumns = (): ExtendedColumnDef<FilteredSearchResult>[] => [
     cell: ({ row }) => {
       const origin = row.original.origin;
       const favicon = origin.favicon;
-      const title = origin.title
-        ? cleanExternalText(origin.title)
-        : origin.origin;
+      const title = origin.title ?? origin.origin;
 
       return (
         <div className="flex items-center gap-3">
@@ -117,10 +114,9 @@ export const createColumns = (): ExtendedColumnDef<FilteredSearchResult>[] => [
     size: 65,
     cell: ({ row }) => {
       const accepts = row.original.accepts;
-      const description = cleanExternalText(
+      const description =
         accepts.find(accept => accept.description)?.description ??
-          'No description available'
-      );
+        'No description available';
 
       return (
         <div className="min-h-[100px] py-2">
@@ -191,7 +187,7 @@ export const createColumns = (): ExtendedColumnDef<FilteredSearchResult>[] => [
 
       return (
         <div className="flex items-center gap-2">
-          <TrendingUp className="h-3.5 w-3.5 text-primary" />
+          <TrendingUp className="h-3.5 w-3.5 text-blue-500" />
           <span className="text-sm font-medium">
             {formatNumber(analytics.totalCalls)} calls
           </span>

@@ -9,26 +9,14 @@ import { api } from '@/trpc/client';
 import { convertTokenAmount, formatTokenAmount } from '@/lib/token';
 
 import { ActivityTimeframe } from '@/types/timeframes';
-import { TimeRangeProvider } from '@/app/(app)/_contexts/time-range/provider';
-import { RangeSelector } from '@/app/(app)/_contexts/time-range/component';
-import { useTimeRangeContext } from '@/app/(app)/_contexts/time-range/hook';
 
 import type { ChartData } from '@/components/ui/charts/chart/types';
+
 interface Props {
   originId: string;
 }
 
 export const OriginActivity: React.FC<Props> = ({ originId }) => {
-  return (
-    <TimeRangeProvider initialTimeframe={ActivityTimeframe.ThirtyDays}>
-      <OriginActivityContent originId={originId} />
-    </TimeRangeProvider>
-  );
-};
-
-const OriginActivityContent: React.FC<Props> = ({ originId }) => {
-  const { timeframe } = useTimeRangeContext();
-
   const [metadata] = api.public.origins.getMetadata.useSuspenseQuery(originId);
 
   const addresses = Array.from(
@@ -45,7 +33,7 @@ const OriginActivityContent: React.FC<Props> = ({ originId }) => {
         recipients: {
           include: addresses,
         },
-        timeframe,
+        timeframe: ActivityTimeframe.ThirtyDays,
       },
       {
         enabled: !!metadata,
@@ -55,7 +43,7 @@ const OriginActivityContent: React.FC<Props> = ({ originId }) => {
     api.public.stats.bucketed.useQuery(
       {
         numBuckets: 48,
-        timeframe,
+        timeframe: ActivityTimeframe.ThirtyDays,
         recipients: {
           include: addresses,
         },
@@ -71,7 +59,7 @@ const OriginActivityContent: React.FC<Props> = ({ originId }) => {
     isBucketedStatsLoading ||
     isOverallStatsLoading
   ) {
-    return <LoadingOriginActivity action={<RangeSelector />} />;
+    return <LoadingOriginActivity />;
   }
 
   const chartData: ChartData<{
@@ -90,7 +78,7 @@ const OriginActivityContent: React.FC<Props> = ({ originId }) => {
   }));
 
   return (
-    <OriginActivityContainer action={<RangeSelector />}>
+    <OriginActivityContainer>
       <OverallStatsCard
         title="Transactions"
         value={overallStats.total_transactions.toLocaleString(undefined, {
@@ -120,8 +108,8 @@ const OriginActivityContent: React.FC<Props> = ({ originId }) => {
         title="Volume"
         value={formatTokenAmount(BigInt(overallStats.total_amount))}
         items={{
-          type: 'bar',
-          bars: [{ dataKey: 'totalAmount', color: 'var(--color-primary)' }],
+          type: 'area',
+          areas: [{ dataKey: 'totalAmount', color: 'var(--color-primary)' }],
         }}
         data={chartData}
         tooltipRows={[
@@ -168,15 +156,11 @@ const OriginActivityContent: React.FC<Props> = ({ originId }) => {
   );
 };
 
-export const LoadingOriginActivity = ({
-  action,
-}: {
-  action?: React.ReactNode;
-}) => {
+export const LoadingOriginActivity = () => {
   return (
-    <OriginActivityContainer action={action}>
+    <OriginActivityContainer>
       <LoadingOverallStatsCard type="bar" title="Transactions" />
-      <LoadingOverallStatsCard type="bar" title="Volume" />
+      <LoadingOverallStatsCard type="area" title="Volume" />
       <LoadingOverallStatsCard type="bar" title="Buyers" />
     </OriginActivityContainer>
   );
@@ -184,13 +168,11 @@ export const LoadingOriginActivity = ({
 
 const OriginActivityContainer = ({
   children,
-  action,
 }: {
   children: React.ReactNode;
-  action?: React.ReactNode;
 }) => {
   return (
-    <OriginOverviewSection title="Activity" action={action}>
+    <OriginOverviewSection title="Activity">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">{children}</div>
     </OriginOverviewSection>
   );

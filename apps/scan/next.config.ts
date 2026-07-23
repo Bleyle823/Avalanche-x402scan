@@ -5,6 +5,10 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   typedRoutes: true,
   pageExtensions: ['js', 'jsx', 'md', 'mdx', 'ts', 'tsx'],
+  // Keep Turbopack rooted on the monorepo (not C:\Users\Omen\pnpm-lock.yaml)
+  turbopack: {
+    root: '../..',
+  },
   async rewrites() {
     return Promise.resolve([
       {
@@ -16,8 +20,8 @@ const nextConfig: NextConfig = {
         destination: 'https://us.i.posthog.com/:path*',
       },
       {
-        source: '/discovery/spec',
-        destination: '/integration-spec',
+        source: '/deposit/:path*',
+        destination: '/mcp/deposit/:path*',
       },
     ]);
   },

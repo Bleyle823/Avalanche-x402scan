@@ -24,11 +24,6 @@ import {
   primerFacilitator,
   x402jobsFacilitator,
   openfacilitatorFacilitator,
-  relaiFacilitator,
-  bitrefillFacilitator,
-  cascadeFacilitator,
-  fluxaFacilitator,
-  figmentFacilitator,
 } from '../facilitators';
 
 import { validateUniqueFacilitators } from './validate';
@@ -61,11 +56,6 @@ const FACILITATORS = validateUniqueFacilitators([
   primerFacilitator,
   x402jobsFacilitator,
   openfacilitatorFacilitator,
-  relaiFacilitator,
-  bitrefillFacilitator,
-  cascadeFacilitator,
-  fluxaFacilitator,
-  figmentFacilitator,
 ]);
 
 export const allFacilitators: Facilitator[] =

@@ -3,106 +3,116 @@ import z from 'zod';
 import { createTRPCRouter, publicProcedure } from '../trpc';
 
 import { getOriginFromUrl } from '@/lib/url';
+import { extractX402Data, getDescription, isV2Response } from '@/lib/x402';
+import { validateX402 } from '@/lib/x402/validate';
 import { scrapeOriginData } from '@/services/scraper';
-import type { FailedResource, TestedResource } from '@/types/batch-test';
-import { probeX402Endpoint } from '@/lib/discovery/probe';
-import { validateResource } from '@/lib/resources';
-import { fetchDiscoveryDocument } from '@/services/discovery';
-import { deduplicateWarnings } from '@/lib/discovery/utils';
-import {
-  createProbeSession,
-  cacheProbeResult,
-} from '@/lib/discovery/probe-cache';
+import type { FailedResource } from '@/types/batch-test';
 
-/**
- * Test a single resource by probing it and running the same validation
- * that registerResource() uses (via shared validateResource()). This
- * ensures the batch-test count matches the actual registration outcome.
- */
-async function testSingleResource(
-  url: string,
-  method?: string,
-  sampleBody?: string
-) {
-  try {
-    let parsedSampleBody: Record<string, unknown> | undefined;
-    if (sampleBody) {
+type FailedResourceDetails = FailedResource;
+
+async function testSingleResource(url: string) {
+  let lastError: FailedResourceDetails = {
+    success: false,
+    url,
+    error: 'No valid x402 response found',
+  };
+
+  // Always try both GET and POST to find which method works
+  const methodsToTry = ['GET', 'POST'] as const;
+  const triedMethods: string[] = [];
+
+  for (const method of methodsToTry) {
+    triedMethods.push(method);
+    try {
+      const response = await fetch(url, {
+        method,
+        headers:
+          method === 'POST'
+            ? {
+                'Content-Type': 'application/json',
+                'Cache-Control': 'no-cache',
+              }
+            : { 'Cache-Control': 'no-cache' },
+        body: method === 'POST' ? '{}' : undefined,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000),
+        cache: 'no-store',
+      });
+
+      // Clone response so we can read headers and body separately
+      const clonedResponse = response.clone();
+
+      // Extract x402 data (checks Payment-Required header for v2, then body for v1)
+      const x402Data = await extractX402Data(clonedResponse);
+
+      // Also read raw body for error reporting
+      const text = await response.text();
+      let rawBody: unknown = null;
       try {
-        const parsed: unknown = JSON.parse(sampleBody);
-        if (
-          typeof parsed !== 'object' ||
-          parsed === null ||
-          Array.isArray(parsed)
-        ) {
-          return {
-            success: false as const,
-            url,
-            error: 'Sample body must be a JSON object (e.g. {"key": "value"})',
-          };
-        }
-        parsedSampleBody = parsed as Record<string, unknown>;
-      } catch (e) {
-        const message = e instanceof SyntaxError ? e.message : 'Invalid JSON';
-        return {
-          success: false as const,
-          url,
-          error: `Invalid JSON in sample body: ${message}`,
-        };
+        rawBody = text ? JSON.parse(text) : null;
+      } catch {
+        rawBody = text;
       }
-    }
 
-    const result = await probeX402Endpoint(url, method, parsedSampleBody);
+      // Capture headers for debugging
+      const headers: Record<string, string> = {};
+      response.headers.forEach((v, k) => {
+        headers[k] = v;
+      });
 
-    if (!result.success) {
-      return {
-        success: false as const,
+      if (response.status !== 402) {
+        lastError = {
+          success: false,
+          url,
+          error: `Expected 402, got ${response.status}`,
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+          body: rawBody,
+          triedMethods,
+        };
+        continue;
+      }
+
+      const validated = validateX402(x402Data);
+      if (validated.success) {
+        const description = getDescription(validated.parsed) ?? null;
+        return {
+          success: true as const,
+          url,
+          method,
+          description,
+          parsed: validated.parsed,
+        };
+      } else {
+        // For debugging: include both x402Data and rawBody in error
+        const errorBody = isV2Response(x402Data)
+          ? { x402Data, rawBody }
+          : rawBody;
+        lastError = {
+          success: false,
+          url,
+          error: 'Invalid x402 response format',
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+          body: errorBody,
+          parseErrors: validated.errors,
+          triedMethods,
+        };
+        break;
+      }
+    } catch (err) {
+      lastError = {
+        success: false,
         url,
-        error: result.error,
-        ...(result.skipped ? { skipped: true as const } : {}),
-        ...(result.statusCode ? { statusCode: result.statusCode } : {}),
+        error: err instanceof Error ? err.message : 'Fetch failed',
+        triedMethods,
       };
     }
-
-    const { advisory } = result;
-
-    // Run the same validation as registerResource()
-    const validation = validateResource(url, advisory);
-    if (!validation.valid) {
-      return {
-        success: false as const,
-        url,
-        error: validation.error,
-      };
-    }
-
-    // Drop discovery-level schema warnings superseded by other checks.
-    // SCHEMA_INPUT_MISSING: suppressed when advisory already has inputSchema
-    //   from OpenAPI (the 402 body lacking it is not actionable).
-    // SCHEMA_OUTPUT_MISSING: always suppressed — validateResource() has its
-    //   own MISSING_OUTPUT_SCHEMA check that includes bazaar fallback, so
-    //   the discovery-level warning would be a duplicate or less precise.
-    const probeWarnings = result.warnings.filter(w => {
-      if (w.code === 'SCHEMA_INPUT_MISSING' && advisory.inputSchema)
-        return false;
-      if (w.code === 'SCHEMA_OUTPUT_MISSING') return false;
-      return true;
-    });
-
-    return {
-      success: true as const,
-      url,
-      method: advisory.method as TestedResource['method'],
-      description: advisory.summary ?? null,
-      parsed: advisory,
-      warnings: deduplicateWarnings([...probeWarnings, ...validation.warnings]),
-    };
-  } catch (err) {
-    return {
-      success: false as const,
-      url,
-      error: err instanceof Error ? err.message : 'Fetch failed',
-    };
   }
+
+  return lastError;
 }
 
 export const developerRouter = createTRPCRouter({
@@ -115,22 +125,15 @@ export const developerRouter = createTRPCRouter({
       const cleanUrl = urlObj.toString();
 
       const origin = getOriginFromUrl(cleanUrl);
-      const [scraped, discovery] = await Promise.all([
-        scrapeOriginData(origin),
-        // OpenAPI info backstops origin metadata when the homepage isn't HTML.
-        // Cheap to fetch in parallel — discovery's already cached in many flows.
-        fetchDiscoveryDocument(origin).catch(() => null),
-      ]);
-      const { og, metadata, origin: scrapedOrigin, favicon } = scraped;
-      const openApiInfo = discovery?.success ? discovery.info : undefined;
+      const {
+        og,
+        metadata,
+        origin: scrapedOrigin,
+        favicon,
+      } = await scrapeOriginData(origin);
 
-      const title =
-        metadata?.title ?? og?.ogTitle ?? openApiInfo?.title ?? null;
-      const description =
-        metadata?.description ??
-        og?.ogDescription ??
-        openApiInfo?.description ??
-        null;
+      const title = metadata?.title ?? og?.ogTitle ?? null;
+      const description = metadata?.description ?? og?.ogDescription ?? null;
       const ogImages = (og?.ogImage ?? []).map(image => ({
         url: image.url,
         height: image.height,
@@ -149,55 +152,84 @@ export const developerRouter = createTRPCRouter({
         },
       };
     }),
+  test: publicProcedure
+    .input(
+      z.object({
+        method: z.enum(['GET', 'POST']),
+        url: z.string().url(),
+        headers: z.record(z.string(), z.string()).optional(),
+      })
+    )
+    .query(async ({ input }) => {
+      const { method, url, headers = {} } = input;
 
-  /** Batch test multiple resources to get their x402 responses.
-   *  Successful probe results are cached server-side under `probeSessionId`
-   *  so the registration endpoint can reuse them without trusting client data. */
+      const response = await fetch(url, {
+        method,
+        headers:
+          method === 'POST'
+            ? {
+                ...headers,
+                'Content-Type': 'application/json',
+                'Cache-Control': 'no-cache',
+              }
+            : { ...headers, 'Cache-Control': 'no-cache' },
+        body: method === 'POST' ? '{}' : undefined,
+        redirect: 'follow',
+        cache: 'no-store',
+      });
+
+      const hdrs: Record<string, string> = {};
+      response.headers.forEach((v, k) => (hdrs[k] = v));
+
+      const x402Data = await extractX402Data(response);
+
+      const result = {
+        ok: response.ok,
+        status: response.status,
+        statusText: response.statusText,
+        headers: hdrs,
+        body: x402Data,
+      };
+
+      const validated = validateX402(x402Data);
+      const info = {
+        hasAccepts: validated.success
+          ? (validated.parsed.accepts?.length ?? 0) > 0
+          : false,
+        hasInputSchema: validated.success
+          ? Boolean(validated.outputSchema?.input)
+          : false,
+      };
+      const parsed = validated.success
+        ? { success: true as const, data: validated.parsed }
+        : { success: false as const, errors: validated.errors };
+
+      return { result, parsed, info };
+    }),
+
+  /** Batch test multiple resources to get their x402 responses */
   batchTest: publicProcedure
     .input(
       z.object({
-        /** Probe session ID. If omitted, a new session is created. Pass the
-         *  sessionId from a previous batch to append to the same cache. */
-        probeSessionId: z.string().uuid().optional(),
         resources: z
           .array(
             z.object({
               url: z.string().url(),
               method: z
-                .enum([
-                  'GET',
-                  'POST',
-                  'PUT',
-                  'PATCH',
-                  'DELETE',
-                  'HEAD',
-                  'OPTIONS',
-                  'TRACE',
-                ])
-                .optional(),
-              /** Auth classification from discovery. SIWX routes are skipped
-               *  because they are identity-gated, not x402-paid — probing them
-               *  would incorrectly mark them as failed. */
-              authMode: z
-                .enum(['paid', 'siwx', 'apiKey', 'apiKey+paid', 'unprotected'])
+                .enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
                 .optional(),
               /** If true, this resource is invalid and should not be tested */
               invalid: z.boolean().optional(),
               /** Reason why resource is invalid */
               invalidReason: z.string().optional(),
-              /** Merchant-provided sample request body (JSON string) for endpoints
-               *  that validate input before the x402 paywall fires. */
-              sampleBody: z.string().max(10000).optional(),
             })
           )
           .max(20),
       })
     )
-    .mutation(async ({ input }) => {
-      const sessionId = input.probeSessionId ?? createProbeSession();
-
+    .query(async ({ input }) => {
       // Separate invalid resources from valid ones
-      const invalidResults: FailedResource[] = input.resources
+      const invalidResults: FailedResourceDetails[] = input.resources
         .filter(r => r.invalid)
         .map(r => ({
           success: false as const,
@@ -205,41 +237,22 @@ export const developerRouter = createTRPCRouter({
           error: r.invalidReason ?? 'Invalid resource format',
         }));
 
-      // Probe endpoints that are x402-paid or unclassified (might be paid but
-      // discovery didn't detect it). Skip SIWX (identity-gated, not x402) and
-      // explicitly non-paid (unprotected, apiKey).
-      const skipModes = new Set(['siwx', 'unprotected', 'apiKey']);
-      const probeableResources = input.resources.filter(
-        r => !r.invalid && (r.authMode == null || !skipModes.has(r.authMode))
+      // Only test valid resources
+      const validResources = input.resources.filter(r => !r.invalid);
+      const testResults = await Promise.all(
+        validResources.map(r => testSingleResource(r.url))
       );
-      // Probe sequentially to avoid overwhelming the merchant's server.
-      // Concurrent probes to the same origin can trigger rate limiting (503s).
-      const testResults = [];
-      for (const r of probeableResources) {
-        const result = await testSingleResource(r.url, r.method, r.sampleBody);
-        // Cache successful probes server-side so registration can reuse them
-        // without the advisory data ever round-tripping through the client.
-        if (result.success) {
-          void cacheProbeResult(
-            sessionId,
-            result.url,
-            result.parsed,
-            result.warnings ?? []
-          );
-        }
-        testResults.push(result);
-      }
 
-      // Combine test results with invalid results only. Non-paid endpoints
-      // are handled client-side (grey strikethrough) — they're not errors.
+      // Combine test results with invalid results
       const allResults = [...testResults, ...invalidResults];
 
       return {
-        probeSessionId: sessionId,
         resources: allResults.filter(
           (r): r is Extract<typeof r, { success: true }> => r.success
         ),
-        failed: allResults.filter((r): r is FailedResource => !r.success),
+        failed: allResults.filter(
+          (r): r is FailedResourceDetails => !r.success
+        ),
       };
     }),
 });

@@ -27,7 +27,7 @@ export const Navbar: React.FC<Props> = ({ className }) => {
           <Link href="/" className="flex items-center gap-1 group">
             <Logo className="size-5 md:size-6" />
             <h1 className="font-semibold font-mono group-hover:text-primary transition-colors text-sm md:text-base">
-              x402scan
+              Avax402
             </h1>
           </Link>
           <p className={cn('text-muted-foreground/20 text-xl hidden md:block')}>
@@ -43,7 +43,7 @@ export const Navbar: React.FC<Props> = ({ className }) => {
         {/* Actions - adaptive sizing */}
         <div className="flex shrink-0 items-center gap-2">
           <a
-            href="https://github.com/Merit-Systems/x402scan"
+            href="https://github.com/TeneoProtocolAI/x402scan"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub"

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { getWalletInfo } from '@/shared/operations';
+import { getBalance } from '@/shared/balance';
+import { DEFAULT_NETWORK, getChainName } from '@/shared/networks';
+import { getDepositLink } from '@/shared/utils';
+
 import { mcpSuccessStructuredJson, mcpError } from './response';
 
 import type { RegisterTools } from '@/server/types';
@@ -32,20 +35,30 @@ export const registerWalletTools: RegisterTools = ({
       },
     },
     async () => {
-      const result = await getWalletInfo('get_wallet_info', address, flags);
+      const balanceResult = await getBalance({
+        address,
+        flags,
+        surface: 'get_wallet_info',
+      });
 
-      if (result.isErr()) {
-        return mcpError(result);
+      if (balanceResult.isErr()) {
+        return mcpError(balanceResult);
       }
 
+      const { balance } = balanceResult.value;
+
       return mcpSuccessStructuredJson({
-        address: result.value.address,
-        network: result.value.network,
-        networkName: result.value.networkName,
-        usdcBalance: result.value.usdcBalance,
-        isNewWallet: result.value.isNewWallet,
-        depositLink: result.value.depositLink,
-        ...(result.value.message ? { message: result.value.message } : {}),
+        address,
+        network: DEFAULT_NETWORK,
+        networkName: getChainName(DEFAULT_NETWORK),
+        usdcBalance: balance,
+        isNewWallet: balance === 0,
+        depositLink: getDepositLink(address, flags),
+        ...(balance < 2.5
+          ? {
+              message: `Your balance is low. Consider topping it up`,
+            }
+          : {}),
       });
     }
   );

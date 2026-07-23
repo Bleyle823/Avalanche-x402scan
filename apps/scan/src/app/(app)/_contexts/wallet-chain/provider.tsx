@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { WalletChainContext } from './context';
 
-import { Chain } from '@/types/chain';
+import { Chain, DEFAULT_CHAIN } from '@/types/chain';
 
 import type { ConnectedWallets } from '@/app/(app)/_hooks/use-connected-wallets';
 import type { SupportedChain } from '@/types/chain';
@@ -24,7 +24,7 @@ export const WalletChainProvider: React.FC<Props> = ({
   const [chain, setChainState] = useState<SupportedChain>(
     initialChain ??
       (!connectedWallets || connectedWallets.evmAddress
-        ? Chain.BASE
+        ? DEFAULT_CHAIN
         : Chain.SOLANA)
   );
 

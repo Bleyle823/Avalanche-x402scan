@@ -13,7 +13,7 @@ import { registerDiscoveryTools } from './tools/discover-resources';
 import { registerOrigins } from './resources/origins';
 import { registerPrompts } from './prompts';
 
-import { MCP_VERSION } from '@/shared/version';
+import { MCP_VERSION } from './lib/version';
 
 import { log } from '@/shared/log';
 import { getWallet } from '@/shared/wallet';
@@ -22,12 +22,9 @@ import { redeemInviteCode } from '@/shared/redeem-invite';
 import type { Command } from '@/types';
 
 export const startServer: Command = async flags => {
-  log.info('Starting x402scan-mcp...');
+  log.info('Starting Avax402 MCP...');
 
   const { dev, invite } = flags;
-  let { sessionId } = flags;
-  // Generate a random session ID if not provided
-  sessionId ??= randomBytes(16).toString('hex');
 
   const walletResult = await getWallet();
 
@@ -41,6 +38,8 @@ export const startServer: Command = async flags => {
 
   const code = invite ?? process.env.INVITE_CODE;
 
+  const sessionId = randomBytes(16).toString('hex');
+
   if (code) {
     await redeemInviteCode({
       code,
@@ -50,12 +49,17 @@ export const startServer: Command = async flags => {
     });
   }
 
+  const baseUrl =
+    process.env.NEXT_PUBLIC_APP_URL ??
+    process.env.AVAX402_APP_URL ??
+    'http://localhost:3000';
+
   const server = new McpServer(
     {
       name: '@x402scan/mcp',
       version: MCP_VERSION,
-      websiteUrl: 'https://x402scan.com/mcp',
-      icons: [{ src: 'https://x402scan.com/logo.svg' }],
+      websiteUrl: `${baseUrl.replace(/\/$/, '')}/mcp`,
+      icons: [{ src: `${baseUrl.replace(/\/$/, '')}/logo.svg` }],
     },
     {
       capabilities: {

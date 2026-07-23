@@ -114,7 +114,7 @@ async function sendDiscordNotification(
     }
 
     const payload = {
-      username: 'x402scan MCP Telemetry',
+      username: 'Avax402 MCP Telemetry',
       embeds: [
         {
           title: `🚨 MCP Error`,

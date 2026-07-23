@@ -9,7 +9,11 @@ export const Contact = () => {
       </h1>
       <div className="flex gap-2">
         <ClientSelect text="Try the MCP" />
-        <a href="mailto:info@x402scan.com">
+        <a
+          href="https://github.com/TeneoProtocolAI/x402scan/issues"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           <Button
             variant="outline"
             size="xl"

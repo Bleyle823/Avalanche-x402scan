@@ -102,16 +102,16 @@ export function DataTable<TData, TValue, AppRoute extends string>({
 
   return (
     <div className="flex flex-col gap-2">
-      <Card className="overflow-hidden bg-card dark:bg-muted/80">
+      <Card className="overflow-hidden bg-card border-border/70 shadow-sm dark:bg-muted/80">
         <Table>
-          <TableHeader className="bg-muted dark:bg-card">
+          <TableHeader className="bg-muted/40 dark:bg-card">
             {table.getHeaderGroups().map(headerGroup => (
-              <TableRow key={headerGroup.id}>
+              <TableRow key={headerGroup.id} className="hover:bg-transparent">
                 {headerGroup.headers.map(header => {
                   return (
                     <TableHead
                       key={header.id}
-                      className="font-bold"
+                      className="font-medium"
                       style={{ width: header.getSize() }}
                     >
                       {header.isPlaceholder

@@ -11,7 +11,7 @@ export const polymerFacilitator = {
   id: 'polymer',
   metadata: {
     name: 'Polymer',
-    image: 'https://x402scan.com/polymer.png',
+    image: '/polymer.png',
     docsUrl: 'https://docs.polymerlabs.org/docs/build/start/',
     color: '#22a7dd',
   },

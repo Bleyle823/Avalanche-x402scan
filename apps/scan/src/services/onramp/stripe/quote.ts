@@ -2,7 +2,7 @@ import Stripe from 'stripe';
 
 import z from 'zod';
 
-import { stripe } from './client';
+import { requireStripe } from './client';
 import type { getQuoteSchema } from '../quote';
 
 const OnrampQuoteResource = Stripe.StripeResource.extend({
@@ -16,7 +16,7 @@ export const getStripeOnrampQuote = async ({
   amount,
 }: z.infer<typeof getQuoteSchema>) => {
   // eslint-disable-next-line @typescript-eslint/await-thenable
-  const response = await new OnrampQuoteResource(stripe).create({
+  const response = await new OnrampQuoteResource(requireStripe()).create({
     source_amount: amount,
     destination_currencies: ['usdc'],
     destination_networks: ['base'],

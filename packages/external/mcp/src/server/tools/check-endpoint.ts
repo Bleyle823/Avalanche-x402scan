@@ -1,13 +1,23 @@
-import { checkEndpoint } from '@/shared/operations';
+import { x402Client, x402HTTPClient } from '@x402/core/client';
+
+import { safeFetch, safeParseResponse } from '@/shared/neverthrow/fetch';
+
 import {
   mcpError,
   mcpErrorFetch,
   mcpSuccessJson,
   mcpSuccessResponse,
 } from './response';
+
+import { log } from '@/shared/log';
+import { tokenStringToNumber } from '@/shared/token';
+import { safeGetPaymentRequired } from '@/shared/neverthrow/x402';
+
+import { getInputSchema } from '../lib/x402-extensions';
 import { requestSchema, buildRequest } from './lib/request';
 
 import type { RegisterTools } from '@/server/types';
+import type { JsonObject } from '@/shared/neverthrow/json/types';
 
 const toolName = 'check_endpoint_schema';
 
@@ -30,45 +40,60 @@ export const registerCheckX402EndpointTool: RegisterTools = ({
       },
     },
     async input => {
-      const request = buildRequest({
-        input,
-        address: account.address,
-        sessionId,
-      });
+      log.info('Querying endpoint', input);
 
-      const result = await checkEndpoint(toolName, request);
+      const responseResult = await safeFetch(
+        toolName,
+        buildRequest({ input, address: account.address, sessionId })
+      );
 
-      if (result.isErr()) {
-        return mcpError(result);
+      if (responseResult.isErr()) {
+        return mcpError(responseResult);
       }
 
-      // Result is either CheckEndpointResult or Response
-      const value = result.value;
+      const response = responseResult.value;
 
-      // Handle Response (non-ok HTTP response)
-      if (value instanceof Response) {
-        return mcpErrorFetch(toolName, value);
-      }
+      if (response.status !== 402) {
+        if (!response.ok) {
+          return mcpErrorFetch(toolName, response);
+        }
 
-      // Handle CheckEndpointPaidResult
-      if ('requiresPayment' in value && value.requiresPayment) {
-        return mcpSuccessJson({
-          requiresPayment: true,
-          statusCode: value.statusCode,
-          routeDetails: value.routeDetails,
-        });
-      }
-
-      // Handle CheckEndpointFreeResult
-      if ('parsedResponse' in value) {
-        return mcpSuccessResponse(value.parsedResponse, {
+        const parseResponseResult = await safeParseResponse(toolName, response);
+        if (parseResponseResult.isErr()) {
+          return mcpError(parseResponseResult);
+        }
+        return mcpSuccessResponse(parseResponseResult.value, {
           requiresPayment: false,
-          statusCode: value.statusCode,
         });
       }
 
-      // Fallback
-      return mcpSuccessJson(value);
+      const client = new x402HTTPClient(new x402Client());
+
+      const paymentRequiredResult = await safeGetPaymentRequired(
+        toolName,
+        client,
+        response
+      );
+
+      if (paymentRequiredResult.isErr()) {
+        return mcpError(paymentRequiredResult);
+      }
+
+      const { resource, extensions, accepts } = paymentRequiredResult.value;
+
+      return mcpSuccessJson({
+        requiresPayment: true,
+        statusCode: response.status,
+        routeDetails: {
+          ...resource,
+          schema: getInputSchema(extensions) as JsonObject,
+          paymentMethods: accepts.map(accept => ({
+            price: tokenStringToNumber(accept.amount),
+            network: accept.network,
+            asset: accept.asset,
+          })),
+        },
+      });
     }
   );
 };

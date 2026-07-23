@@ -4,19 +4,9 @@ import { useMemo } from 'react';
 import z from 'zod';
 
 import { api } from '@/trpc/client';
-import { useRegisterFromOrigin } from '@/hooks/use-register-from-origin';
-import {
-  isOpenApiDeclaredFree,
-  isRegistrableEndpoint,
-} from '@/lib/discovery/catalog-auth';
-import { resourceKey } from '@/lib/resource-key';
 
 import type { FailedResource, TestedResource } from '@/types/batch-test';
-import type {
-  AuthMode,
-  DiscoveredResource,
-  DiscoverySource,
-} from '@/types/discovery';
+import type { DiscoveredResource } from '@/types/discovery';
 import type { OriginPreview } from './discovery-panel';
 import { useBatchTest } from './use-batch-test';
 import { useOwnership } from './use-ownership';
@@ -52,7 +42,6 @@ export interface UseDiscoveryOptions {
     registered: number;
     total: number;
     failed: number;
-    deprecated?: number;
   }) => void;
   /** Called when bulk registration fails */
   onRegisterAllError?: () => void;
@@ -69,16 +58,12 @@ export interface UseDiscoveryReturn {
   discoveryQuery: unknown;
   isDiscoveryLoading: boolean;
   discoveryFound: boolean;
-  discoverySource?: DiscoverySource;
-  discoveryResources: DiscoveredResource[];
-  actualDiscoveredResources: DiscoveredResource[];
-  skippedResources: { url: string; authMode?: string }[];
-  /** Registrable resources that won't be probed (siwx/public/apiKey). */
-  freeResourceCount: number;
+  discoverySource?: 'dns' | 'well-known';
+  discoveryResources: string[];
+  actualDiscoveredResources: string[];
   discoveryResourceCount: number;
   discoveryError?: string;
   invalidResourcesMap: Record<string, { invalid: boolean; reason?: string }>;
-  authModeMap: Record<string, AuthMode>;
 
   // Origin preview
   isPreviewLoading: boolean;
@@ -86,7 +71,6 @@ export interface UseDiscoveryReturn {
 
   // Test results
   isBatchTestLoading: boolean;
-  batchTestProgress: { checked: number; total: number } | null;
   testedResources: TestedResource[];
   failedResources: FailedResource[];
 
@@ -108,43 +92,19 @@ export interface UseDiscoveryReturn {
   bulkData: {
     success: true;
     registered: number;
-    siwx: number;
-    publicCount: number;
-    apiKeyCount: number;
     total: number;
     failed: number;
-    skipped?: number;
-    deprecated?: number;
     failedDetails?: { url: string; error: string; status?: number }[];
-    siwxDetails?: { url: string }[];
-    publicDetails?: { url: string }[];
-    apiKeyDetails?: { url: string }[];
-    skippedDetails?: {
-      url: string;
-      error: string;
-      status?: number;
-    }[];
-    warningDetails?: {
-      url: string;
-      warnings: { code: string; severity: string; message: string }[];
-    }[];
     originId?: string;
   } | null;
-  bulkError: string | null;
   handleRegisterAll: () => void;
   resetBulk: () => void;
-
-  // Contact email from OpenAPI info.contact.email
-  contactEmail: string | undefined;
 
   // Refresh
   refreshDiscovery: () => void;
 
-  // Retry single resource with optional merchant-provided sample body or test URL
-  retryResource: (
-    url: string,
-    options?: { sampleBody?: string; testUrl?: string }
-  ) => Promise<void>;
+  // Retry single resource
+  retryResource: (url: string) => Promise<void>;
 }
 
 export function useDiscovery({
@@ -177,32 +137,10 @@ export function useDiscovery({
   );
 
   const discoveryFound = discoveryQuery.data?.found ?? false;
-  const discoverySource = discoveryQuery.data?.found
-    ? discoveryQuery.data.source
-    : undefined;
-  const { discoveryResources, skippedResources } = useMemo(() => {
-    const raw = discoveryQuery.data?.found ? discoveryQuery.data.resources : [];
-    // Catalog endpoints (openapi-declared public/apiKey) only register
-    // alongside a payable resource — mirror the server-side gate so a
-    // catalog-only origin shows its endpoints as skipped, not registrable.
-    const hasPayableCandidate = raw.some(
-      r =>
-        !isOpenApiDeclaredFree(r.authMode, discoverySource) &&
-        isRegistrableEndpoint(r.authMode, discoverySource)
-    );
-    const included: DiscoveredResource[] = [];
-    const skipped: DiscoveredResource[] = [];
-    for (const r of raw) {
-      // Keep everything that will register: paid/siwx, unclassified
-      // (authMode absent — may be paid but undetected, e.g. bazaar-only
-      // endpoints), and gated catalog endpoints.
-      const registrable = isOpenApiDeclaredFree(r.authMode, discoverySource)
-        ? hasPayableCandidate
-        : isRegistrableEndpoint(r.authMode, discoverySource);
-      (registrable ? included : skipped).push(r);
-    }
-    return { discoveryResources: included, skippedResources: skipped };
-  }, [discoveryQuery.data, discoverySource]);
+  const discoveryResources: DiscoveredResource[] = useMemo(
+    () => (discoveryQuery.data?.found ? discoveryQuery.data.resources : []),
+    [discoveryQuery.data]
+  );
   const discoveryCheckComplete =
     !discoveryQuery.isLoading && discoveryQuery.isFetched;
 
@@ -249,12 +187,17 @@ export function useDiscovery({
     }
   );
 
-  // Extract URLs for the checkRegistered query
-  const resourceInputs = useMemo(
-    () => effectiveResources.map(r => ({ url: r.url, method: r.method })),
+  // Extract URLs for display (string[])
+  const resourceUrls = useMemo(
+    () => effectiveResources.map(r => r.url),
     [effectiveResources]
   );
-  // Create map of compositeKey -> invalid status for displaying badges
+  // Only the actually discovered resources (not the prepended user-entered URL)
+  const actualDiscoveredUrls = useMemo(
+    () => discoveryResources.map(r => r.url),
+    [discoveryResources]
+  );
+  // Create map of URL -> invalid status for displaying badges
   const invalidResourcesMap: Record<
     string,
     { invalid: boolean; reason?: string }
@@ -268,18 +211,7 @@ export function useDiscovery({
         if (resource.invalidReason) {
           entry.reason = resource.invalidReason;
         }
-        map[resourceKey(resource.url, resource.method)] = entry;
-      }
-    }
-    return map;
-  }, [effectiveResources]);
-
-  // Create map of compositeKey -> authMode for displaying auth badges (e.g. SIWX).
-  const authModeMap: Record<string, AuthMode> = useMemo(() => {
-    const map: Record<string, AuthMode> = {};
-    for (const resource of effectiveResources) {
-      if (resource.authMode) {
-        map[resourceKey(resource.url, resource.method)] = resource.authMode;
+        map[resource.url] = entry;
       }
     }
     return map;
@@ -300,38 +232,43 @@ export function useDiscovery({
 
   // Check which resources are already registered
   const registeredCheckQuery = api.public.resources.checkRegistered.useQuery(
-    { resources: resourceInputs },
+    { urls: resourceUrls },
     {
-      enabled: discoveryCheckComplete && resourceInputs.length > 0,
+      enabled: discoveryCheckComplete && resourceUrls.length > 0,
       staleTime: 60000, // Cache for 1 min
     }
   );
 
-  // Bulk registration
+  // Bulk registration mutation
   const {
-    register,
-    isRegistering: isRegisteringAll,
+    mutate: registerFromOrigin,
+    isPending: isRegisteringAll,
     data: bulkData,
-    error: bulkError,
     reset: resetBulk,
-  } = useRegisterFromOrigin({
-    onSuccess: data =>
+  } = api.public.resources.registerFromOrigin.useMutation({
+    onSuccess: data => {
+      if (!data.success) {
+        onRegisterAllError?.();
+        return;
+      }
+      void utils.public.resources.list.invalidate();
+      void utils.public.origins.list.withResources.invalidate();
+      void utils.public.sellers.bazaar.list.invalidate();
       onRegisterAllSuccess?.({
         registered: data.registered,
         total: data.total,
         failed: data.failed,
-        deprecated: data.deprecated,
-      }),
-    onError: () => onRegisterAllError?.(),
+      });
+    },
+    onError: () => {
+      onRegisterAllError?.();
+    },
   });
 
-  // Handle registering all discovered resources.
-  // Pass the probe session ID so the server reuses cached probe results
-  // without advisory data ever round-tripping through the client.
+  // Handle registering all discovered resources
   const handleRegisterAll = () => {
     if (!urlOrigin) return;
-    resetBulk();
-    void register(urlOrigin, batchTest.probeSessionId ?? undefined);
+    registerFromOrigin({ origin: urlOrigin });
   };
 
   return {
@@ -345,27 +282,17 @@ export function useDiscovery({
     discoveryQuery,
     isDiscoveryLoading: discoveryQuery.isLoading || discoveryQuery.isFetching,
     discoveryFound,
-    discoverySource,
-    discoveryResources: effectiveResources,
-    actualDiscoveredResources: discoveryResources,
-    skippedResources,
-    freeResourceCount: discoveryResources.filter(
-      r =>
-        r.authMode === 'siwx' ||
-        isOpenApiDeclaredFree(r.authMode, discoverySource)
-    ).length,
+    discoverySource: discoveryQuery.data?.found
+      ? discoveryQuery.data.source
+      : undefined,
+    discoveryResources: resourceUrls,
+    actualDiscoveredResources: actualDiscoveredUrls,
     discoveryResourceCount: effectiveResources.length,
     discoveryError:
       discoveryQuery.data?.found === false
         ? discoveryQuery.data.error
         : undefined,
     invalidResourcesMap,
-    authModeMap,
-
-    // Contact email
-    contactEmail: discoveryQuery.data?.found
-      ? discoveryQuery.data.contactEmail
-      : undefined,
 
     // Origin preview
     isPreviewLoading: previewQuery.isLoading,
@@ -373,7 +300,6 @@ export function useDiscovery({
 
     // Test results
     isBatchTestLoading: batchTest.isLoading,
-    batchTestProgress: batchTest.progress,
     testedResources: batchTest.resources,
     failedResources: batchTest.failed,
 
@@ -396,23 +322,12 @@ export function useDiscovery({
       ? {
           success: true as const,
           registered: bulkData.registered,
-          siwx: bulkData.siwx,
-          publicCount: bulkData.publicCount,
-          apiKeyCount: bulkData.apiKeyCount,
           total: bulkData.total,
           failed: bulkData.failed,
-          skipped: bulkData.skipped,
-          deprecated: bulkData.deprecated,
           failedDetails: bulkData.failedDetails,
-          siwxDetails: bulkData.siwxDetails,
-          publicDetails: bulkData.publicDetails,
-          apiKeyDetails: bulkData.apiKeyDetails,
-          skippedDetails: bulkData.skippedDetails,
-          warningDetails: bulkData.warningDetails,
           originId: bulkData.originId,
         }
       : null,
-    bulkError,
     handleRegisterAll,
     resetBulk,
 
@@ -438,12 +353,20 @@ export function useDiscovery({
         });
     },
 
-    // Retry a single resource with optional sample body or test URL
-    retryResource: (
-      url: string,
-      options?: { sampleBody?: string; testUrl?: string }
-    ) => {
-      return batchTest.retryOne(url, options);
+    // Retry a single resource with cache busting
+    retryResource: async (resourceUrl: string) => {
+      // Invalidate ALL batch test query caches to force fresh fetch
+      // This ensures React Query doesn't return cached results
+      await utils.developer.batchTest.invalidate();
+
+      // Fetch fresh data for this resource
+      // The testSingleResource function already uses cache: 'no-store' and Cache-Control: 'no-cache'
+      await utils.developer.batchTest.fetch({
+        resources: [{ url: resourceUrl }],
+      });
+
+      // Refetch all batch tests to update the UI with fresh data
+      batchTest.refetch();
     },
   };
 }

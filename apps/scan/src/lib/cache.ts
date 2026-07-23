@@ -1,14 +1,7 @@
-import { createHash } from 'crypto';
 import superjson from 'superjson';
 import type { PaginatedQueryParams } from './pagination';
 import { getRedisClient } from './redis';
 import { CACHE_DURATION_MINUTES } from './cache-constants';
-
-/**
- * Maximum Redis key length in bytes. Keys exceeding this are hashed to prevent
- * "ERR key too long" errors (e.g. when address lists are serialized into keys).
- */
-const MAX_KEY_LENGTH = 1024;
 
 /**
  * Cache context that can be passed from tRPC to control cache behavior
@@ -18,16 +11,16 @@ interface CacheContext {
 }
 
 /**
- * Redis TTL is 2x the cache duration to provide buffer time.
+ * Redis TTL is 3x the cache duration to provide buffer time.
  * This ensures cache doesn't expire while the next warming cycle is running.
  */
-export const CACHE_TTL_SECONDS = CACHE_DURATION_MINUTES * 60 * 2;
+// TODO(sragss): With unwramed queries they'll be cached by 45mins.
+const CACHE_TTL_SECONDS = CACHE_DURATION_MINUTES * 60 * 2;
 
 /**
- * Lock timeout in seconds. Acts as a safety net — if the holder crashes
- * without releasing, the lock auto-expires after this period.
+ * Lock timeout in seconds (query should complete within this time)
  */
-const LOCK_TIMEOUT_SECONDS = 30;
+const LOCK_TIMEOUT_SECONDS = 60;
 
 /**
  * Poll interval in milliseconds when waiting for lock
@@ -35,14 +28,10 @@ const LOCK_TIMEOUT_SECONDS = 30;
 const POLL_INTERVAL_MS = 100;
 
 /**
- * Max seconds a waiter will poll before giving up and executing directly.
- * Intentionally shorter than LOCK_TIMEOUT_SECONDS so waiters fall through
- * quickly rather than blocking for the full lock TTL.
+ * Max polling attempts (derived from lock timeout and poll interval)
  */
-const MAX_POLL_SECONDS = 10;
-
 const MAX_POLL_ATTEMPTS = Math.floor(
-  (MAX_POLL_SECONDS * 1000) / POLL_INTERVAL_MS
+  (LOCK_TIMEOUT_SECONDS * 1000) / POLL_INTERVAL_MS
 );
 
 /**
@@ -108,14 +97,7 @@ const deserializeDates = <T>(obj: T, dateKeys: (keyof T)[]): T => {
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
- * Redis-based cached query with distributed locking.
- *
- * Guarantees:
- *  - At most one concurrent execution of queryFn per cache key.
- *  - If the lock holder crashes (e.g. Vercel function timeout), waiters
- *    detect the orphaned lock and fall through to execute directly.
- *  - Never throws due to lock contention — always falls back to a direct
- *    query execution.
+ * Redis-based cached query with distributed locking
  */
 async function withRedisCache<T>(
   fullCacheKey: string,
@@ -125,6 +107,7 @@ async function withRedisCache<T>(
 ): Promise<T> {
   const redis = getRedisClient();
   if (!redis) {
+    // Fallback: execute query directly without caching
     console.log(
       `[Cache] NO REDIS: Executing query directly for ${fullCacheKey}`
     );
@@ -133,85 +116,57 @@ async function withRedisCache<T>(
 
   const lockKey = `${fullCacheKey}:lock`;
 
-  // On force-refresh (cache warming), skip the cache so we actually
-  // re-execute and extend the TTL, preventing expiry between warming cycles.
-  if (!forceRefresh) {
-    try {
-      const cached = await redis.get(fullCacheKey);
-      if (cached) {
-        console.log(`[Cache] HIT: ${fullCacheKey}`);
-        return deserialize<T>(cached);
-      }
-    } catch {
-      // Redis read failed — fall through to execute
-    }
+  // Try to get from cache first
+  const cached = await redis.get(fullCacheKey);
+  if (cached) {
+    console.log(`[Cache] HIT: ${fullCacheKey}`);
+    return deserialize<T>(cached);
   }
 
-  // Try to acquire lock (NX = set-if-not-exists, EX = auto-expire)
+  // Try to acquire lock with NX (set if not exists) and EX (expiry)
   const lockAcquired = await redis.set(
     lockKey,
-    Date.now().toString(),
+    '1',
     'EX',
     LOCK_TIMEOUT_SECONDS,
     'NX'
   );
 
   if (lockAcquired === 'OK') {
-    console.log(
-      `[Cache] ${forceRefresh ? 'WARMING' : 'MISS'}: Executing query for ${fullCacheKey}`
-    );
+    // We got the lock - execute query and cache result
+    if (forceRefresh) {
+      console.log(`[Cache] WARMING: ${fullCacheKey}`);
+    } else {
+      console.log(`[Cache] MISS: Executing query for ${fullCacheKey}`);
+    }
     try {
       const result = await queryFn();
       await redis.setex(fullCacheKey, ttlSeconds, serialize(result));
       return result;
     } finally {
-      await redis.del(lockKey).catch(() => {
-        /* lock cleanup is best-effort */
-      });
+      // Release lock
+      await redis.del(lockKey);
     }
-  }
-
-  // Another process holds the lock — poll for result
-  console.log(
-    `[Cache] WAIT: Polling for ${fullCacheKey} (max ${MAX_POLL_SECONDS}s)`
-  );
-  for (let i = 0; i < MAX_POLL_ATTEMPTS; i++) {
-    await sleep(POLL_INTERVAL_MS);
-
-    try {
+  } else {
+    // Someone else has the lock - poll for the cached result
+    if (forceRefresh) {
+      console.log(`[Cache] WARMING (waiting for lock): ${fullCacheKey}`);
+    } else {
+      console.log(`[Cache] WAIT: Polling for ${fullCacheKey}`);
+    }
+    for (let i = 0; i < MAX_POLL_ATTEMPTS; i++) {
+      await sleep(POLL_INTERVAL_MS);
       const cached = await redis.get(fullCacheKey);
       if (cached) {
         console.log(
-          `[Cache] WAIT→HIT after ${(i + 1) * POLL_INTERVAL_MS}ms: ${fullCacheKey}`
+          `[Cache] WAIT SUCCESS: Got result after ${(i + 1) * POLL_INTERVAL_MS}ms`
         );
         return deserialize<T>(cached);
       }
-
-      // Detect orphaned lock: if the lock disappeared but no result was
-      // cached, the holder crashed. Break out and execute directly.
-      const lockExists = await redis.exists(lockKey);
-      if (!lockExists) {
-        console.log(
-          `[Cache] WAIT→ORPHAN: Lock gone without result after ${(i + 1) * POLL_INTERVAL_MS}ms`
-        );
-        break;
-      }
-    } catch {
-      // Redis error during poll — break out and execute directly
-      break;
     }
-  }
 
-  // Fallback: execute query directly instead of throwing.
-  // This ensures requests never fail due to lock contention alone.
-  console.warn(
-    `[Cache] FALLBACK: Executing query directly for ${fullCacheKey}`
-  );
-  const result = await queryFn();
-  await redis.setex(fullCacheKey, ttlSeconds, serialize(result)).catch(() => {
-    /* cache write is best-effort */
-  });
-  return result;
+    throw new Error('Cache lock timeout - query took too long');
+  }
 }
 
 /**
@@ -238,13 +193,7 @@ const createCachedQueryBase = <TInput extends unknown[], TOutput>(config: {
       : (allArgs as unknown as TInput);
 
     const cacheKey = config.createCacheKey(...args);
-    const rawKey = `${config.cacheKeyPrefix}:${cacheKey}`;
-    // Hash oversized keys to prevent Redis "ERR key too long" errors.
-    // Preserves the prefix for debuggability.
-    const fullCacheKey =
-      rawKey.length > MAX_KEY_LENGTH
-        ? `${config.cacheKeyPrefix}:hash:${createHash('sha256').update(rawKey).digest('hex')}`
-        : rawKey;
+    const fullCacheKey = `${config.cacheKeyPrefix}:${cacheKey}`;
     const ttl = config.revalidate ?? CACHE_TTL_SECONDS;
 
     return await withRedisCache(

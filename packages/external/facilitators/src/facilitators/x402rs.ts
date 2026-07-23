@@ -11,7 +11,7 @@ export const x402rsFacilitator = {
   id: 'x402rs',
   metadata: {
     name: 'X402rs',
-    image: 'https://x402scan.com/x402rs.png',
+    image: '/x402rs.png',
     docsUrl: 'https://x402.rs',
     color: '#93AEFF',
   },

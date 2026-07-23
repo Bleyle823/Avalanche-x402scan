@@ -38,7 +38,8 @@ app.get('/', c => {
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     },
     links: {
-      website: 'https://x402scan.com',
+      website: process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000',
+      github: 'https://github.com/TeneoProtocolAI/x402scan',
     },
   });
 });

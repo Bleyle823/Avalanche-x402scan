@@ -11,7 +11,7 @@ export const primerFacilitator = {
   id: 'primer',
   metadata: {
     name: 'Primer',
-    image: 'https://x402scan.com/primer.png',
+    image: '/primer.png',
     docsUrl: 'https://github.com/Primer-Systems/x402',
     color: '#BAEA2A',
   },

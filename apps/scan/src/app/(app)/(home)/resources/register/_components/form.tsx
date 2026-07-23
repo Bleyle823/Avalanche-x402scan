@@ -1,18 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useState } from 'react';
 
-import { usePostHog } from 'posthog-js/react';
 import {
-  Check,
+  AlertTriangle,
   ChevronDown,
-  Copy,
+  ChevronRight,
+  Eye,
+  Info,
   Loader2,
-  Minus,
-  CircleHelp,
-  TriangleAlert,
+  Plus,
   X,
 } from 'lucide-react';
+
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -20,1317 +21,589 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+import { api } from '@/trpc/client';
+
+import {
+  DiscoveryPanel,
+  useDiscovery,
+} from '@/app/(app)/_components/discovery';
+import { Favicon } from '@/app/(app)/_components/favicon';
+import { parseChain } from '@/app/(app)/_lib/chain/parse';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-
-import {
-  DiscoveryFixHint,
-  DiscoveryPanel,
-  useDiscovery,
-} from '@/app/(app)/_components/discovery';
-import { DiscoveryActions } from '@/app/(app)/_components/discovery/discovery-actions';
-import { Favicon } from '@/app/(app)/_components/favicon';
-import {
-  isOpenApiDeclaredFree,
-  isRegistrableEndpoint,
-} from '@/lib/discovery/catalog-auth';
-import { normalizeUrl } from '@/lib/url';
-import { resourceKey } from '@/lib/resource-key';
-import { api } from '@/trpc/client';
-import type { DiscoveredResource } from '@/types/discovery';
+import { cn } from '@/lib/utils';
 import Link from 'next/link';
-import { toast } from 'sonner';
-import { z } from 'zod';
-
-const CONTACT_EMAIL_PROMPT = `My openapi.json is missing an info.contact.email field. Add it so I can verify ownership of my origin, let users contact me, and customize my merchant pages on Poncho.
-
-In my openapi.json, add or update the top-level "info" object to include a "contact" field with my email:
-
-{
-  "info": {
-    "title": "...",
-    "version": "...",
-    "contact": {
-      "email": "me@example.com"
-    }
-  }
-}
-
-Replace me@example.com with my actual email. This is part of the standard OpenAPI 3.x spec (info.contact.email). Do not remove any existing fields — just add the contact object if missing.`;
-
-interface ManualRegistrationResult {
-  success: true;
-  registered: number;
-  total: number;
-  failed: number;
-  failedDetails: { url: string; error: string; status?: number }[];
-  originId?: string;
-  origin: string | null;
-}
-
-function getErrorMessageFromRegisterResult(result: {
-  success: false;
-  error: {
-    type: 'parseErrors' | 'no402' | 'tunnel' | 'noDiscovery' | 'notInSpec';
-    message?: string;
-    parseErrors?: string[];
-  };
-}): string {
-  if (result.error.type === 'noDiscovery') {
-    return (
-      result.error.message ??
-      'No discovery document found. Add an openapi.json to your origin to register endpoints.'
-    );
-  }
-
-  if (result.error.type === 'notInSpec') {
-    return (
-      result.error.message ??
-      "This endpoint is not listed in the origin's openapi.json."
-    );
-  }
-
-  if (result.error.type === 'tunnel') {
-    return result.error.message ?? 'Tunnel URLs are not supported';
-  }
-
-  if (result.error.type === 'parseErrors') {
-    const parseErrors = result.error.parseErrors ?? [];
-    if (parseErrors.length > 0) {
-      return `parseResponse: ${parseErrors.join(', ')}`;
-    }
-    return 'parseResponse: Invalid x402 response';
-  }
-
-  return 'Expected 402 response';
-}
-
-const registerSuccessResultSchema = z.object({
-  resource: z.object({
-    origin: z.object({
-      id: z.string(),
-    }),
-  }),
-});
-
-function safeGetOrigin(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
-function toPathLabel(resourceUrl: string): string {
-  try {
-    const parsed = new URL(resourceUrl);
-    return `${parsed.pathname}${parsed.search}`;
-  } catch {
-    return resourceUrl;
-  }
-}
-
-const rk = (r: { url: string; method?: string }) =>
-  resourceKey(r.url, r.method);
-
-function getPrimaryProbeError(
-  failed?: {
-    error: string;
-    parseErrors?: string[];
-  } | null
-): string {
-  if (!failed) return 'Endpoint probe failed';
-  if (Array.isArray(failed.parseErrors) && failed.parseErrors.length > 0) {
-    return failed.parseErrors[0] ?? failed.error;
-  }
-  return failed.error || 'Endpoint probe failed';
-}
+import { AcceptsBreakdownTable } from './accepts-breakdown-table';
+import { RegistrationAlert } from './registration-alert';
+import { RegistrationChecklist } from './registration-checklist';
 
 export const RegisterResourceForm = () => {
   const [url, setUrl] = useState('');
-  const [httpWarning, setHttpWarning] = useState(false);
-  const [manualProgress, setManualProgress] = useState<{
-    current: number;
-    total: number;
-  } | null>(null);
-  const [isRegisteringManual, setIsRegisteringManual] = useState(false);
-  const [manualResult, setManualResult] =
-    useState<ManualRegistrationResult | null>(null);
+  const [headers, setHeaders] = useState<
+    {
+      name: string;
+      value: string;
+    }[]
+  >([]);
 
   const utils = api.useUtils();
 
+  // Use shared discovery hook
   const {
     isValidUrl,
     urlOrigin,
     isOriginOnly,
+    enteredUrlInDiscovery,
     isDiscoveryLoading,
     discoveryFound,
     discoverySource,
     discoveryError,
     actualDiscoveredResources,
+    invalidResourcesMap,
+    registeredUrls,
     isRegisteringAll,
     bulkData,
-    bulkError,
     handleRegisterAll,
     resetBulk,
+    ownershipVerified,
+    ownershipProofs,
+    payToAddresses,
+    recoveredAddresses,
+    verifiedAddresses,
     preview,
-    isBatchTestLoading,
-    batchTestProgress,
-    testedResources,
-    failedResources,
-    retryResource,
-    authModeMap,
-    invalidResourcesMap,
-    skippedResources,
-    freeResourceCount,
-    contactEmail,
+    isPreviewLoading,
+    refreshDiscovery,
   } = useDiscovery({
     url,
+    onRegisterAllSuccess: data => {
+      toast.success(`Registered ${data.registered} of ${data.total} resources`);
+    },
+    onRegisterAllError: () => {
+      toast.error('Failed to register resources');
+    },
   });
 
-  const registerMutation = api.public.resources.register.useMutation();
-
-  const normalizedUrl = useMemo(() => normalizeUrl(url.trim()), [url]);
-
-  const hasDiscoveryResources =
-    discoveryFound && actualDiscoveredResources.length > 0;
-
-  // After batch test completes, count passing paid resources + SIWX (free) endpoints.
-  // SIWX endpoints aren't probed — they're counted separately from discovery data.
-  // Before batch test, fall back to total discovered count.
-  const batchTestComplete =
-    testedResources.length > 0 || failedResources.length > 0;
-  const registrableResourceCount = batchTestComplete
-    ? testedResources.length + freeResourceCount
-    : actualDiscoveredResources.length;
-
-  const canUseManualMode = isValidUrl && !isOriginOnly;
-
-  const manualTargets = canUseManualMode ? [normalizedUrl] : [];
-
-  const testedResourceByUrl = useMemo(() => {
-    const map = new Map<string, (typeof testedResources)[number]>();
-    for (const tested of testedResources) {
-      map.set(normalizeUrl(tested.url), tested);
-    }
-    return map;
-  }, [testedResources]);
-
-  const failedResourceByUrl = useMemo(() => {
-    const map = new Map<string, (typeof failedResources)[number]>();
-    for (const failed of failedResources) {
-      map.set(normalizeUrl(failed.url), failed);
-    }
-    return map;
-  }, [failedResources]);
-
-  const currentManualTested = testedResourceByUrl.get(normalizedUrl);
-  const currentManualFailed =
-    failedResourceByUrl.get(normalizedUrl) ??
-    (failedResources.length === 1 ? failedResources[0] : undefined);
-
-  const activeBulkResult = manualResult ?? bulkData ?? null;
-  const activeSummaryOrigin = manualResult?.origin ?? urlOrigin;
-
-  const resetStateForNewRun = () => {
-    setManualResult(null);
-    setManualProgress(null);
-    resetBulk();
-  };
-
-  const handleUrlChange = (nextUrl: string) => {
-    setUrl(nextUrl);
-    setManualResult(null);
-    setManualProgress(null);
-    resetBulk();
-  };
-
-  const handleRegisterDiscovered = () => {
-    setManualResult(null);
-    setManualProgress(null);
-    handleRegisterAll();
-  };
-
-  const handleRegisterManual = async () => {
-    if (manualTargets.length === 0 || isRegisteringManual) {
-      return;
-    }
-
-    await runManualRegistration(manualTargets);
-  };
-
-  const runManualRegistration = async (targets: string[]) => {
-    if (targets.length === 0 || isRegisteringManual) {
-      return;
-    }
-
-    resetStateForNewRun();
-    setIsRegisteringManual(true);
-
-    let registered = 0;
-    let originId: string | undefined;
-    const failedDetails: { url: string; error: string; status?: number }[] = [];
-
-    for (let index = 0; index < targets.length; index += 1) {
-      const targetUrl = targets[index] ?? '';
-      setManualProgress({ current: index + 1, total: targets.length });
-
-      try {
-        const result = await registerMutation.mutateAsync({
-          url: targetUrl,
-        });
-
-        if (result.success) {
-          registered += 1;
-          const parsedSuccessResult =
-            registerSuccessResultSchema.safeParse(result);
-          if (parsedSuccessResult.success) {
-            originId ??= parsedSuccessResult.data.resource.origin.id;
-          }
-          continue;
-        }
-
-        failedDetails.push({
-          url: targetUrl,
-          error: getErrorMessageFromRegisterResult(result),
-        });
-      } catch (error) {
-        failedDetails.push({
-          url: targetUrl,
-          error: error instanceof Error ? error.message : 'Request failed',
-        });
+  const {
+    mutate: addResource,
+    isPending,
+    data,
+    reset,
+  } = api.public.resources.register.useMutation({
+    onSuccess: data => {
+      if (data.error) {
+        toast.error('Failed to add resource');
+        return;
       }
-    }
-
-    if (registered > 0) {
       void utils.public.resources.list.invalidate();
       void utils.public.origins.list.withResources.invalidate();
+      for (const accept of data.accepts) {
+        void utils.public.resources.getResourceByAddress.invalidate(
+          accept.payTo
+        );
+        void utils.public.origins.list.withResources.invalidate({
+          address: accept.payTo,
+          chain: parseChain(accept.network),
+        });
+      }
       void utils.public.sellers.bazaar.list.invalidate();
-    }
+      toast.success('Resource added successfully', {
+        action: {
+          label: 'View Server',
+          onClick: () => {
+            window.location.href = `/server/${data.resource.origin.id}`;
+          },
+        },
+      });
+    },
+    onError: () => {
+      toast.error('Failed to add resource');
+    },
+  });
 
-    setManualResult({
-      success: true,
-      registered,
-      total: targets.length,
-      failed: failedDetails.length,
-      failedDetails,
-      originId,
-      origin: safeGetOrigin(targets[0] ?? ''),
+  const onReset = () => {
+    setUrl('');
+    setHeaders([]);
+    reset();
+    resetBulk();
+  };
+
+  // Handle registering a single resource
+  const handleRegisterSingle = () => {
+    if (!isValidUrl) return;
+    addResource({
+      url,
+      headers: Object.fromEntries(headers.map(h => [h.name, h.value])),
     });
-
-    setIsRegisteringManual(false);
   };
 
-  const handleRegisterCurrentUrlOnly = async () => {
-    if (!canUseManualMode || isRegisteringManual) {
-      return;
-    }
-
-    await runManualRegistration([normalizedUrl]);
-  };
-
-  const isLoading = isRegisteringAll || isRegisteringManual;
+  // Sanitize possibly loosely-typed values from discovery for strict props
+  const safeOwnershipVerified = Boolean(ownershipVerified);
+  const safeOwnershipProofs: string[] = Array.isArray(ownershipProofs)
+    ? ownershipProofs.filter((s): s is string => typeof s === 'string')
+    : [];
+  const safeRecoveredAddresses: string[] = Array.isArray(recoveredAddresses)
+    ? recoveredAddresses.filter((s): s is string => typeof s === 'string')
+    : [];
 
   return (
-    <div className="space-y-6">
-      {/* Input */}
-      <div className="space-y-3">
-        <div className="space-y-1.5">
-          <div className="flex items-center h-12 rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
-            <span className="pl-3 text-base text-muted-foreground select-none">
-              https://
-            </span>
-            <input
-              type="text"
-              placeholder="api.example.com"
-              value={url.replace(/^https?:\/\//, '')}
-              onChange={event => {
-                const value = event.target.value;
-                setHttpWarning(value.startsWith('http://'));
-                const raw = value.replace(/^https?:\/\//, '');
-                handleUrlChange(`https://${raw}`);
-              }}
-              className="flex-1 h-full bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground/50"
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg md:text-xl">
+          {data ? 'Resource Added' : 'Add Resource'}
+        </CardTitle>
+        <CardDescription className="text-sm md:text-base">
+          {data
+            ? 'This resource is now registered on and available throughout Avax402.'
+            : "Know of an x402 resource that isn't listed? Add it here."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {data && !data.error ? (
+          <div className="flex flex-col gap-2 overflow-hidden w-full max-w-full">
+            <div className="border rounded-lg p-4 bg-linear-to-br from-muted/30 to-muted/10 flex flex-col md:flex-row gap-4 md:items-center md:justify-between">
+              <div className="flex items-center gap-4">
+                <Favicon
+                  url={data.resource.origin.favicon}
+                  className="size-10 rounded-lg border bg-background shrink-0"
+                />
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <h2 className="font-bold text-lg truncate">
+                    {data.resource.resource.resource}
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    {data.resource.accepts.find(accept => accept.description)
+                      ?.description ?? 'No description'}
+                  </p>
+                </div>
+              </div>
+              <Link href={`/server/${data.resource.origin.id}`}>
+                <Button variant="outline" size="sm" className="w-full md:w-fit">
+                  View Server Page <ChevronRight className="size-4" />
+                </Button>
+              </Link>
+            </div>
+
+            {/* Registration status alert */}
+            {data.registrationDetails && (
+              <RegistrationAlert
+                registeredCount={
+                  data.registrationDetails.supportedAccepts.length
+                }
+                filteredCount={
+                  data.registrationDetails.unsupportedAccepts.length
+                }
+                totalCount={data.registrationDetails.providedAccepts.length}
+              />
+            )}
+
+            {/* Detailed breakdown in accordion */}
+            <Accordion
+              type="multiple"
+              defaultValue={(() => {
+                const hasErrors =
+                  // No accepts registered
+                  data.registrationDetails?.supportedAccepts.length === 0 ||
+                  // No metadata scraped
+                  (!data.registrationDetails?.originMetadata?.title &&
+                    !data.registrationDetails?.originMetadata?.description);
+
+                const hasFilteredAccepts =
+                  data.registrationDetails &&
+                  data.registrationDetails.unsupportedAccepts.length > 0;
+
+                if (hasErrors && hasFilteredAccepts) {
+                  return ['accepts', 'checklist'];
+                } else if (hasErrors) {
+                  return ['checklist'];
+                } else if (hasFilteredAccepts) {
+                  return ['accepts'];
+                }
+                return [];
+              })()}
+              className="w-full"
+            >
+              {/* Registration checklist */}
+              <AccordionItem value="checklist" className="border-b">
+                <AccordionTrigger className="py-3">
+                  <span className="font-semibold">Registration Details</span>
+                </AccordionTrigger>
+                <AccordionContent className="pb-4 pt-2">
+                  <RegistrationChecklist
+                    methodUsed={data.methodUsed}
+                    hasAccepts={
+                      data.registrationDetails
+                        ? data.registrationDetails.supportedAccepts.length > 0
+                        : false
+                    }
+                    hasOriginMetadata={Boolean(
+                      data.registrationDetails?.originMetadata?.title ??
+                      data.registrationDetails?.originMetadata?.description
+                    )}
+                  />
+                </AccordionContent>
+              </AccordionItem>
+
+              {/* Accepts breakdown section */}
+              {data.registrationDetails &&
+                data.registrationDetails.providedAccepts.length > 0 && (
+                  <AccordionItem value="accepts" className="border-b">
+                    <AccordionTrigger className="py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">Payment Addresses</span>
+                        <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                          {data.registrationDetails.providedAccepts.length}
+                        </span>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="pb-4 pt-2">
+                      <AcceptsBreakdownTable
+                        accepts={[
+                          ...data.registrationDetails.supportedAccepts.map(
+                            (accept: {
+                              network: string;
+                              payTo: string;
+                              asset: string;
+                            }) => ({
+                              network: accept.network,
+                              payTo: accept.payTo,
+                              asset: accept.asset,
+                              isSupported: true,
+                            })
+                          ),
+                          ...data.registrationDetails.unsupportedAccepts.map(
+                            (accept: {
+                              network: string;
+                              payTo: string;
+                              asset: string;
+                            }) => ({
+                              network: accept.network,
+                              payTo: accept.payTo,
+                              asset: accept.asset,
+                              isSupported: false,
+                            })
+                          ),
+                        ]}
+                      />
+                    </AccordionContent>
+                  </AccordionItem>
+                )}
+
+              {/* Raw response viewer */}
+              <AccordionItem value="response" className="border-b">
+                <AccordionTrigger className="py-3">
+                  <span className="font-semibold">Raw 402 Response</span>
+                </AccordionTrigger>
+                <AccordionContent className="pb-4 pt-2">
+                  <pre className="text-xs font-mono whitespace-pre-wrap bg-muted p-4 rounded-md max-h-96 overflow-auto">
+                    {JSON.stringify(data.response, null, 2)}
+                  </pre>
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {/* Discovery Tip */}
+            <div className="flex items-start gap-3 p-3 bg-muted/50 border rounded-md">
+              <Info className="size-5 text-muted-foreground shrink-0 mt-0.5" />
+              <div className="flex-1 text-sm">
+                <p className="font-medium">Tip: Enable automatic discovery</p>
+                <p className="text-muted-foreground mt-1">
+                  Implement a discovery document at{' '}
+                  <code className="px-1 py-0.5 bg-muted rounded text-xs">
+                    /.well-known/x402
+                  </code>{' '}
+                  to register all your resources at once.{' '}
+                  <a
+                    href="https://github.com/TeneoProtocolAI/x402scan/blob/main/docs/DISCOVERY.md"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline hover:no-underline font-medium"
+                  >
+                    Learn more
+                  </a>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <Label>Resource URL</Label>
+              <div className="relative">
+                <Input
+                  type="text"
+                  placeholder="https://"
+                  value={url}
+                  onChange={e => setUrl(e.target.value)}
+                  className="pr-10"
+                />
+                {isDiscoveryLoading && (
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <Collapsible>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className="size-fit p-0 w-full md:size-fit text-xs md:text-xs text-muted-foreground/60 hover:text-muted-foreground"
+                >
+                  Advanced Configuration
+                  <ChevronDown className="size-3" />
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="border p-4 rounded-md">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs">Headers</Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() =>
+                        setHeaders([...headers, { name: '', value: '' }])
+                      }
+                      className="size-fit px-1 md:size-fit"
+                    >
+                      <Plus className="size-3" />
+                      Add Header
+                    </Button>
+                  </div>
+                  {headers.map((header, index) => (
+                    <div key={index} className="flex gap-1 items-center">
+                      <Input
+                        type="text"
+                        placeholder="Name"
+                        value={header.name}
+                        onChange={e =>
+                          setHeaders(
+                            headers.map((h, i) =>
+                              i === index ? { ...h, name: e.target.value } : h
+                            )
+                          )
+                        }
+                      />
+                      <Input
+                        type="text"
+                        placeholder="Value"
+                        value={header.value}
+                        onChange={e =>
+                          setHeaders(
+                            headers.map((h, i) =>
+                              i === index ? { ...h, value: e.target.value } : h
+                            )
+                          )
+                        }
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() =>
+                          setHeaders(headers.filter((_, i) => i !== index))
+                        }
+                        className="shrink-0 size-fit p-0 w-full md:size-fit text-xs md:text-xs text-muted-foreground/60 hover:text-muted-foreground"
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+            {data?.success === false && (
+              <div>
+                <div className="flex flex-col gap-1 bg-red-600/10 rounded-md border-red-600/60 border">
+                  <div
+                    className={cn(
+                      'flex justify-between items-center gap-2 p-4',
+                      data.error.type === 'parseErrors' &&
+                        'border-b border-b-red-600/60'
+                    )}
+                  >
+                    <div className={cn('flex items-center gap-2')}>
+                      <AlertTriangle className="size-6 text-red-600" />
+                      <div>
+                        <h2 className="font-semibold">
+                          {data.error.type === 'parseErrors'
+                            ? 'Invalid x402 Response'
+                            : 'No 402 Response'}
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                          {data.error.type === 'parseErrors'
+                            ? 'The route responded with a 402, but the response body was not properly typed.'
+                            : 'The route did not respond with a 402.'}
+                        </p>
+                      </div>
+                    </div>
+                    {data.error.type === 'parseErrors' && (
+                      <Dialog>
+                        <DialogTrigger>
+                          <Button variant="ghost">
+                            <Eye className="size-4" />
+                            See Response
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>Invalid x402 Response</DialogTitle>
+                            <DialogDescription>
+                              The route responded with a 402, but the response
+                              body was not properly typed.
+                            </DialogDescription>
+                          </DialogHeader>
+                          <pre className="text-xs font-mono whitespace-pre-wrap bg-muted p-4 rounded-md max-h-48 overflow-auto">
+                            {JSON.stringify(data.data, null, 2)}
+                          </pre>
+                        </DialogContent>
+                      </Dialog>
+                    )}
+                  </div>
+
+                  {data.error.type === 'parseErrors' && (
+                    <ul className="list-disc list-inside text-sm text-muted-foreground p-4">
+                      {data.error.parseErrors.map(warning => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Discovery Results */}
+            <DiscoveryPanel
+              origin={urlOrigin}
+              enteredUrl={
+                !isOriginOnly && !enteredUrlInDiscovery ? url : undefined
+              }
+              isLoading={isDiscoveryLoading}
+              found={discoveryFound}
+              source={discoverySource}
+              resources={actualDiscoveredResources}
+              resourceCount={actualDiscoveredResources.length}
+              discoveryError={discoveryError}
+              invalidResourcesMap={invalidResourcesMap}
+              isRegisteringAll={isRegisteringAll}
+              bulkResult={bulkData}
+              onRegisterAll={handleRegisterAll}
+              onRefresh={refreshDiscovery}
+              showRegisterButton={false}
+              registeredUrls={registeredUrls}
+              ownershipVerified={safeOwnershipVerified}
+              ownershipProofs={safeOwnershipProofs}
+              payToAddresses={payToAddresses}
+              recoveredAddresses={safeRecoveredAddresses}
+              verifiedAddresses={verifiedAddresses}
+              preview={preview}
+              isPreviewLoading={isPreviewLoading}
             />
           </div>
-          {httpWarning && (
-            <p className="text-xs text-yellow-600 dark:text-yellow-500 flex items-center gap-1.5">
-              <TriangleAlert className="size-3 shrink-0" />
-              x402 requires HTTPS. We&apos;ve upgraded your URL automatically.
-            </p>
-          )}
-        </div>
-
-        {/* Primary action */}
-        {hasDiscoveryResources ? (
-          <div className="flex gap-2">
+        )}
+      </CardContent>
+      <CardFooter className="flex-col gap-2">
+        {data && !data.error ? (
+          <div className="flex gap-2 w-full">
+            <Button variant="outline" onClick={onReset} className="flex-1">
+              Add Another
+            </Button>
+            <Link
+              href={`/server/${data.resource.origin.id}`}
+              className="flex-1"
+            >
+              <Button variant="turbo" className="w-full">
+                View Server
+              </Button>
+            </Link>
+          </div>
+        ) : bulkData?.success && bulkData.registered > 0 ? (
+          <div className="flex gap-2 w-full">
+            <Button variant="outline" onClick={onReset} className="flex-1">
+              Add Another
+            </Button>
+            {bulkData.originId && (
+              <Link href={`/server/${bulkData.originId}`} className="flex-1">
+                <Button variant="turbo" className="w-full">
+                  View Server
+                </Button>
+              </Link>
+            )}
+          </div>
+        ) : bulkData?.success && bulkData.registered === 0 ? (
+          <div className="flex gap-2 w-full">
+            <Button variant="outline" onClick={resetBulk} className="flex-1">
+              Try Again
+            </Button>
+            <Link href="/" className="flex-1">
+              <Button variant="turbo" className="w-full">
+                Back to Home
+              </Button>
+            </Link>
+          </div>
+        ) : discoveryFound ? (
+          <div className="flex flex-col gap-2 w-full">
             <Button
               variant="turbo"
-              disabled={
-                isLoading ||
-                isBatchTestLoading ||
-                !!activeBulkResult ||
-                (failedResources.length > 0 && testedResources.length === 0)
-              }
-              onClick={handleRegisterDiscovered}
-              className="flex-1"
+              disabled={isRegisteringAll}
+              onClick={handleRegisterAll}
+              className="w-full"
             >
               {isRegisteringAll ? (
                 <>
                   <Loader2 className="size-4 animate-spin mr-2" />
-                  Registering resources...
+                  Registering...
                 </>
-              ) : isBatchTestLoading ? (
-                <>
-                  <Loader2 className="size-4 animate-spin mr-2" />
-                  {batchTestProgress
-                    ? `Checking ${batchTestProgress.checked}/${batchTestProgress.total} endpoints...`
-                    : `Checking ${actualDiscoveredResources.length} endpoints...`}
-                </>
-              ) : batchTestComplete &&
-                failedResources.length > 0 &&
-                testedResources.length === 0 ? (
-                `0 valid resources`
               ) : (
-                `Add API (${registrableResourceCount} resources)`
+                `Register All ${actualDiscoveredResources.length} Resources`
               )}
             </Button>
-            {canUseManualMode && (
+            {!isOriginOnly && (
               <Button
                 variant="outline"
-                disabled={isLoading}
-                onClick={() => {
-                  void handleRegisterCurrentUrlOnly();
-                }}
+                disabled={isPending}
+                onClick={handleRegisterSingle}
+                className="w-full"
               >
-                {isRegisteringManual ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  'This URL only'
-                )}
+                {isPending ? 'Adding...' : 'Register Only This URL'}
               </Button>
             )}
           </div>
         ) : (
           <Button
             variant="turbo"
-            disabled={
-              manualTargets.length === 0 ||
-              isLoading ||
-              isBatchTestLoading ||
-              !isValidUrl ||
-              (!discoveryFound && !isDiscoveryLoading) ||
-              (!!currentManualFailed && !currentManualTested)
-            }
-            onClick={() => {
-              void handleRegisterManual();
-            }}
+            disabled={isPending || !isValidUrl}
+            onClick={handleRegisterSingle}
             className="w-full"
           >
-            {isRegisteringManual ? (
-              <>
-                <Loader2 className="size-4 animate-spin mr-2" />
-                {manualProgress
-                  ? `Checking ${manualProgress.current}/${manualProgress.total}`
-                  : 'Registering...'}
-              </>
-            ) : manualTargets.length > 1 ? (
-              `Register ${manualTargets.length} URLs`
-            ) : (
-              'Add'
-            )}
+            {isPending ? 'Adding...' : 'Add'}
           </Button>
         )}
-      </div>
-
-      {/* Probe result — inline, no separate card. Hidden post-registration. */}
-      {!activeBulkResult &&
-        url.trim().length > 0 &&
-        (() => {
-          const strippedDomain = url.replace(/^https?:\/\//, '').trim();
-          const hasTld = strippedDomain.includes('.');
-          const showInvalidDomain = strippedDomain.length > 0 && !hasTld;
-
-          return (
-            <div className="space-y-4">
-              {showInvalidDomain && (
-                <p className="text-sm text-red-600">
-                  Enter a valid domain (e.g. example.com).
-                </p>
-              )}
-
-              {!showInvalidDomain && isValidUrl && isDiscoveryLoading && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
-                  <Loader2 className="size-4 animate-spin" />
-                  Checking for discoverable endpoints...
-                </div>
-              )}
-
-              {!showInvalidDomain &&
-                isValidUrl &&
-                !isDiscoveryLoading &&
-                hasDiscoveryResources && (
-                  <ProbeResult
-                    preview={preview}
-                    urlOrigin={urlOrigin}
-                    resources={actualDiscoveredResources}
-                    testedResources={testedResources}
-                    failedResources={failedResources}
-                    isBatchTestLoading={isBatchTestLoading}
-                    authModeMap={authModeMap}
-                    invalidResourcesMap={invalidResourcesMap}
-                    contactEmail={contactEmail}
-                    discoverySource={discoverySource}
-                  />
-                )}
-
-              {!showInvalidDomain &&
-                isValidUrl &&
-                !isDiscoveryLoading &&
-                !hasDiscoveryResources &&
-                isOriginOnly && (
-                  <div className="text-sm space-y-1">
-                    <p className="text-red-600">
-                      {discoveryError?.includes('TypeError')
-                        ? "Couldn't reach this URL."
-                        : (discoveryError ??
-                          'No discovery document found at this origin.')}
-                    </p>
-                    {!discoveryError?.includes('TypeError') && (
-                      <DiscoveryFixHint noDiscovery />
-                    )}
-                  </div>
-                )}
-
-              {!showInvalidDomain &&
-                isValidUrl &&
-                !isDiscoveryLoading &&
-                !hasDiscoveryResources &&
-                !isOriginOnly && (
-                  <div className="text-sm space-y-1">
-                    <p className="text-red-600">
-                      {discoveryError?.includes('TypeError')
-                        ? "Couldn't reach this URL."
-                        : (discoveryError ??
-                          'No discovery document found at this origin.')}
-                    </p>
-                    {!discoveryError?.includes('TypeError') && (
-                      <DiscoveryFixHint noDiscovery />
-                    )}
-                  </div>
-                )}
-            </div>
-          );
-        })()}
-
-      {/* Errors — endpoints that won't be registered */}
-      {(() => {
-        if (
-          activeBulkResult ||
-          isBatchTestLoading ||
-          failedResources.length === 0
-        )
-          return null;
-
-        const isV1Issue =
-          failedResources.length > 0 &&
-          failedResources.every(r => r.error?.includes('v1 response detected'));
-
-        return (
-          <Collapsible defaultOpen>
-            <CollapsibleTrigger asChild>
-              <button className="text-xs text-red-600 dark:text-red-500 flex items-center gap-1 hover:text-red-700 transition-colors">
-                <ChevronDown className="size-3" />
-                {failedResources.length} endpoint
-                {failedResources.length === 1 ? '' : 's'} with errors
-              </button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2 space-y-2">
-              <p className="text-xs text-muted-foreground">
-                <strong>
-                  {failedResources.length} endpoint
-                  {failedResources.length === 1 ? '' : 's'} won&apos;t be
-                  registered.
-                </strong>{' '}
-                {isV1Issue
-                  ? 'This endpoint returns an x402 v1 response. x402scan only supports v2 — update your paywall to return the v2 format.'
-                  : 'They need to return a 402 payment challenge — ensure the x402 paywall runs before request validation, or mark the required parameters in your OpenAPI spec so we can probe automatically. If these endpoints are free (not x402-paid), add "security": [] to their OpenAPI definition to exclude them from probing.'}
-              </p>
-              <div className="space-y-2 max-h-[360px] overflow-y-auto">
-                {failedResources.map((failed, idx) => (
-                  <FailedResourceRow
-                    key={`${failed.url}-${idx}`}
-                    url={failed.url}
-                    error={getPrimaryProbeError(failed)}
-                    statusCode={failed.statusCode}
-                    issues={failed.issues}
-                  />
-                ))}
-              </div>
-              <DiscoveryFixHint
-                className="font-medium"
-                failedResources={failedResources.map(r => ({
-                  url: r.url,
-                  error: getPrimaryProbeError(r),
-                  status: r.statusCode,
-                }))}
-                missingContactEmail={!contactEmail}
-              />
-            </CollapsibleContent>
-          </Collapsible>
-        );
-      })()}
-
-      {/* Warnings — endpoints that will register but have issues */}
-      {(() => {
-        if (activeBulkResult || isBatchTestLoading) return null;
-        const resourcesWithWarnings = testedResources.filter(
-          r => r.warnings && r.warnings.length > 0
-        );
-        if (resourcesWithWarnings.length === 0) return null;
-
-        return (
-          <Collapsible>
-            <CollapsibleTrigger asChild>
-              <button className="text-xs text-yellow-600 dark:text-yellow-500 flex items-center gap-1 hover:text-yellow-700 transition-colors">
-                <ChevronDown className="size-3" />
-                {resourcesWithWarnings.length} endpoint
-                {resourcesWithWarnings.length === 1 ? '' : 's'} with warnings
-                (Not blocking)
-              </button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2 space-y-2">
-              <p className="text-xs text-muted-foreground">
-                These endpoints will still be registered, but have issues that
-                may affect agent compatibility.
-              </p>
-              <div className="space-y-2 max-h-[360px] overflow-y-auto">
-                {resourcesWithWarnings.map((r, idx) => (
-                  <div
-                    key={`${r.url}-${idx}`}
-                    className="p-2 bg-muted/50 rounded border text-xs space-y-1"
-                  >
-                    <div className="font-mono text-muted-foreground truncate">
-                      {toPathLabel(r.url)}
-                    </div>
-                    {r.warnings?.map((w, wi) => (
-                      <div
-                        key={wi}
-                        className="text-yellow-600 dark:text-yellow-500"
-                      >
-                        {w.message}
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <DiscoveryFixHint
-                className="font-medium"
-                warnings={resourcesWithWarnings.flatMap(r =>
-                  (r.warnings ?? []).map(w => ({
-                    url: r.url,
-                    error: w.message,
-                  }))
-                )}
-                missingContactEmail={!contactEmail}
-              />
-            </CollapsibleContent>
-          </Collapsible>
-        );
-      })()}
-
-      {/* Skipped endpoints — not registrable, not an error. Openapi-declared
-          public (security: []) and apiKey endpoints register as catalog rows,
-          so only true leftovers land here. */}
-      {!activeBulkResult && skippedResources.length > 0 && (
-        <Collapsible>
-          <CollapsibleTrigger asChild>
-            <button className="text-xs text-yellow-600 dark:text-yellow-500 flex items-center gap-1 hover:text-yellow-700 transition-colors">
-              <ChevronDown className="size-3" />
-              {skippedResources.length} unprotected endpoint
-              {skippedResources.length === 1 ? '' : 's'} skipped
-            </button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="pt-2 space-y-2">
-            <p className="text-xs text-muted-foreground">
-              These endpoints have no x402 paywall and won&apos;t be registered.
-              If they should be paid, add x402 payment middleware. If they are
-              intentionally free, declare{' '}
-              <code className="font-mono bg-muted px-1 rounded text-[11px]">
-                &quot;security&quot;: []
-              </code>{' '}
-              on them in your OpenAPI spec and they will be registered and
-              shown as public endpoints.
-            </p>
-            <div className="space-y-1 max-h-[200px] overflow-y-auto">
-              {skippedResources.map((r, idx) => (
-                <div
-                  key={idx}
-                  className="px-2 py-1 bg-muted/50 rounded text-xs font-mono text-muted-foreground"
-                >
-                  {toPathLabel(r.url)}
-                </div>
-              ))}
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
-
-      {/* Bulk result */}
-      {activeBulkResult && activeSummaryOrigin ? (
-        <DiscoveryPanel
-          origin={activeSummaryOrigin}
-          isLoading={false}
-          found={hasDiscoveryResources}
-          source={discoverySource}
-          resources={[]}
-          resourceCount={0}
-          isRegisteringAll={false}
-          bulkResult={activeBulkResult}
-          onRetryResource={retryResource}
-        />
-      ) : null}
-
-      {activeBulkResult?.originId && activeSummaryOrigin ? (
-        <PostRegistrationDialog
-          originId={activeBulkResult.originId}
-          origin={activeSummaryOrigin}
-          contactEmail={contactEmail}
-        />
-      ) : null}
-
-      {bulkError && <p className="text-sm text-red-600">{bulkError}</p>}
-
-      {registerMutation.error && (
-        <p className="text-sm text-red-600">{registerMutation.error.message}</p>
-      )}
-    </div>
+      </CardFooter>
+    </Card>
   );
 };
-
-const CALENDAR_URL =
-  'https://calendar.google.com/calendar/appointments/schedules/AcZssZ1JmDUvMb4QVktX4PscRA66DEAQCLHLJKRKvwFogirtp9JZ0s5l-Vj96Nthl3M16qDPOprzsK6U';
-
-const STEP_NAMES = ['review_api_page', 'test_endpoints', 'schedule_call'];
-
-function PostRegistrationDialog({
-  originId,
-  origin,
-  contactEmail,
-}: {
-  originId: string;
-  origin: string;
-  contactEmail?: string;
-}) {
-  const [open, setOpen] = useState(true);
-  const [clickedSteps, setClickedSteps] = useState<Set<number>>(new Set());
-  const [email, setEmail] = useState(contactEmail ?? '');
-  const [emailSubmitted, setEmailSubmitted] = useState(!!contactEmail);
-  const posthog = usePostHog();
-  const dismissMethodRef = useRef<'skip' | 'overlay'>('overlay');
-
-  const updateEmailMutation = api.public.origins.updateEmail.useMutation({
-    onSuccess: () => {
-      setEmailSubmitted(true);
-      posthog.capture('registration:email_submit', {
-        origin_id: originId,
-        hostname,
-        app_surface: 'x402scan',
-      });
-      window.open(CALENDAR_URL, '_blank');
-    },
-    onError: () => {
-      toast.error('Failed to save email. Please try again.');
-    },
-  });
-
-  let hostname: string;
-  try {
-    hostname = new URL(origin).hostname;
-  } catch {
-    hostname = origin;
-  }
-
-  useEffect(() => {
-    posthog.capture('registration:modal_view', {
-      origin_id: originId,
-      hostname,
-      app_surface: 'x402scan',
-      has_contact_email: !!contactEmail,
-    });
-  }, [posthog, originId, hostname, contactEmail]);
-
-  const markClicked = (step: number) => {
-    if (!clickedSteps.has(step)) {
-      posthog.capture('registration:step_click', {
-        origin_id: originId,
-        hostname,
-        app_surface: 'x402scan',
-        step_number: step,
-        step_name: STEP_NAMES[step - 1],
-      });
-    }
-    setClickedSteps(prev => new Set(prev).add(step));
-  };
-
-  const completedFlags = [
-    clickedSteps.has(1),
-    clickedSteps.has(2),
-    emailSubmitted,
-  ];
-  const currentStep =
-    completedFlags.indexOf(false) + 1 || completedFlags.length + 1;
-
-  return (
-    <>
-      {!open && (
-        <Button
-          variant="outline"
-          className="w-full"
-          onClick={() => setOpen(true)}
-        >
-          Complete your setup &rarr;
-        </Button>
-      )}
-      <Dialog
-        open={open}
-        onOpenChange={nextOpen => {
-          if (!nextOpen) {
-            posthog.capture('registration:modal_close', {
-              origin_id: originId,
-              hostname,
-              app_surface: 'x402scan',
-              completed_steps: clickedSteps.size,
-              dismiss_method: dismissMethodRef.current,
-            });
-            dismissMethodRef.current = 'overlay';
-          }
-          setOpen(nextOpen);
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>You&apos;re registered!</DialogTitle>
-            <DialogDescription>Complete your setup.</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-4">
-            {/* Step 1 */}
-            <ChecklistStep
-              number={1}
-              completed={clickedSteps.has(1)}
-              current={currentStep === 1}
-            >
-              <Link
-                href={`/server/${originId}`}
-                target="_blank"
-                onClick={() => markClicked(1)}
-                className="flex-1"
-              >
-                <Button variant="outline" className="w-full">
-                  Review your API page &rarr;
-                </Button>
-              </Link>
-            </ChecklistStep>
-
-            {/* Step 2 */}
-            <ChecklistStep
-              number={2}
-              completed={clickedSteps.has(2)}
-              current={currentStep === 2}
-            >
-              <Link
-                href={`https://tryponcho.com/m/${hostname}`}
-                target="_blank"
-                onClick={() => markClicked(2)}
-                className="flex-1"
-              >
-                <Button variant="outline" className="w-full">
-                  Test your endpoints &rarr;
-                </Button>
-              </Link>
-            </ChecklistStep>
-
-            {/* Step 3 */}
-            <ChecklistStep
-              number={3}
-              label="Get free feedback from our team"
-              completed={emailSubmitted}
-              current={currentStep === 3}
-            >
-              {!emailSubmitted ? (
-                <form
-                  className="flex gap-2 flex-1"
-                  onSubmit={e => {
-                    e.preventDefault();
-                    if (email.trim()) {
-                      updateEmailMutation.mutate({ originId, email });
-                    }
-                  }}
-                >
-                  <Input
-                    type="text"
-                    inputMode="email"
-                    autoComplete="email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    className="flex-1"
-                  />
-                  <Button
-                    type="submit"
-                    disabled={
-                      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-                      updateEmailMutation.isPending
-                    }
-                  >
-                    {updateEmailMutation.isPending ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      'Submit'
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    onClick={() => {
-                      dismissMethodRef.current = 'skip';
-                      setOpen(false);
-                    }}
-                  >
-                    Skip
-                  </Button>
-                </form>
-              ) : (
-                contactEmail && (
-                  <Link href={CALENDAR_URL} target="_blank" className="flex-1">
-                    <Button className="w-full">Schedule a call &rarr;</Button>
-                  </Link>
-                )
-              )}
-            </ChecklistStep>
-
-            <div className="border-t -mx-6 -mb-6 px-6 py-4">
-              <p className="text-xs text-muted-foreground text-center">
-                Share your merchant page:{' '}
-                <Link
-                  href={`https://tryponcho.com/m/${hostname}`}
-                  target="_blank"
-                  className="underline"
-                >
-                  tryponcho.com/m/{hostname}
-                </Link>
-                <button
-                  type="button"
-                  className="inline-flex align-middle ml-1 text-muted-foreground hover:text-foreground transition-colors"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(
-                      `https://tryponcho.com/m/${hostname}`
-                    );
-                    posthog.capture('registration:link_click', {
-                      origin_id: originId,
-                      hostname,
-                      app_surface: 'x402scan',
-                      action: 'copy_merchant_link',
-                    });
-                    toast.success('Link copied to clipboard');
-                  }}
-                >
-                  <Copy className="size-3" />
-                </button>
-              </p>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-function ChecklistStep({
-  number,
-  label,
-  completed,
-  current,
-  children,
-}: {
-  number: number;
-  label?: string;
-  completed: boolean;
-  current: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div
-      className={`flex ${label ? 'items-start' : 'items-center'} gap-3 rounded-lg px-3 py-2.5 -mx-3 transition-colors ${
-        current
-          ? 'bg-primary/5 dark:bg-primary/10'
-          : completed
-            ? ''
-            : 'opacity-40'
-      }`}
-    >
-      <div
-        className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${
-          completed
-            ? 'bg-muted text-muted-foreground'
-            : current
-              ? 'bg-primary text-primary-foreground'
-              : 'bg-muted text-muted-foreground'
-        }`}
-      >
-        {completed ? <Check className="size-3.5" /> : number}
-      </div>
-      <div className="flex-1 space-y-1.5">
-        {label && <p className="text-sm font-medium leading-6">{label}</p>}
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function FailedResourceRow({
-  url,
-  error,
-  statusCode,
-  issues,
-}: {
-  url: string;
-  error: string;
-  statusCode?: number;
-  issues?: { code: string; message: string }[];
-}) {
-  const pathname = (() => {
-    try {
-      return decodeURIComponent(new URL(url).pathname);
-    } catch {
-      return url;
-    }
-  })();
-
-  return (
-    <div className="p-3 bg-muted/50 rounded text-xs space-y-1">
-      <div className="flex items-start gap-2">
-        <span className="text-muted-foreground shrink-0">URL:</span>
-        <span className="font-mono break-all">{pathname}</span>
-      </div>
-      <div className="flex items-start gap-2">
-        <span className="text-muted-foreground shrink-0">Error:</span>
-        <span className="text-red-600 wrap-break-word">
-          {statusCode && <span className="font-mono mr-1">[{statusCode}]</span>}
-          {error}
-        </span>
-      </div>
-
-      {Array.isArray(issues) && issues.length > 0 && (
-        <div className="pt-1">
-          <p className="text-muted-foreground mb-1">Validation details:</p>
-          <ul className="space-y-1 list-disc list-inside">
-            {issues.map((issue, i) => (
-              <li key={i} className="text-red-600 font-mono text-[10px]">
-                {issue.code}: {issue.message}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProbeResult({
-  preview,
-  urlOrigin,
-  resources,
-  testedResources = [],
-  failedResources = [],
-  isBatchTestLoading = false,
-  authModeMap = {},
-  invalidResourcesMap = {},
-  contactEmail,
-  discoverySource,
-}: {
-  preview: {
-    favicon: string | null;
-    title?: string | null;
-    description?: string | null;
-  } | null;
-  urlOrigin: string | null;
-  resources: DiscoveredResource[];
-  testedResources?: {
-    url: string;
-    method?: string;
-    warnings?: { code: string }[];
-  }[];
-  failedResources?: { url: string; method?: string }[];
-  isBatchTestLoading?: boolean;
-  authModeMap?: Record<string, string>;
-  invalidResourcesMap?: Record<string, { invalid: boolean; reason?: string }>;
-  contactEmail?: string | null;
-  discoverySource?: string;
-}) {
-  const testedKeys = useMemo(
-    () => new Set(testedResources.map(rk)),
-    [testedResources]
-  );
-  const warningKeys = useMemo(
-    () =>
-      new Set(
-        testedResources.filter(r => r.warnings && r.warnings.length > 0).map(rk)
-      ),
-    [testedResources]
-  );
-  const failedKeys = useMemo(
-    () => new Set(failedResources.map(rk)),
-    [failedResources]
-  );
-  const siwxKeys = useMemo(
-    () =>
-      new Set(
-        Object.entries(authModeMap)
-          .filter(([, mode]) => mode === 'siwx')
-          .map(([key]) => key)
-      ),
-    [authModeMap]
-  );
-  // Openapi-declared free catalog endpoints (public/apiKey) — registered
-  // without probing, like SIWX.
-  const publicKeys = useMemo(
-    () =>
-      new Set(
-        Object.entries(authModeMap)
-          .filter(
-            ([, mode]) =>
-              mode === 'unprotected' &&
-              isOpenApiDeclaredFree(mode, discoverySource)
-          )
-          .map(([key]) => key)
-      ),
-    [authModeMap, discoverySource]
-  );
-  const apiKeyKeys = useMemo(
-    () =>
-      new Set(
-        Object.entries(authModeMap)
-          .filter(
-            ([, mode]) =>
-              mode === 'apiKey' && isOpenApiDeclaredFree(mode, discoverySource)
-          )
-          .map(([key]) => key)
-      ),
-    [authModeMap, discoverySource]
-  );
-  const nonPaidKeys = useMemo(() => {
-    return new Set(
-      resources
-        .filter(r => {
-          const mode = authModeMap[rk(r)];
-          return (
-            mode !== undefined && !isRegistrableEndpoint(mode, discoverySource)
-          );
-        })
-        .map(rk)
-    );
-  }, [resources, authModeMap, discoverySource]);
-  const invalidKeys = useMemo(
-    () =>
-      new Set(
-        Object.entries(invalidResourcesMap)
-          .filter(([, info]) => info.invalid)
-          .map(([key]) => key)
-      ),
-    [invalidResourcesMap]
-  );
-  // Sort: errors → warnings → free (SIWX/public/apiKey) → verified → skipped
-  const sortedResources = useMemo(() => {
-    const priority = (r: DiscoveredResource) => {
-      const k = rk(r);
-      if (invalidKeys.has(k) || failedKeys.has(k)) return 0;
-      if (warningKeys.has(k)) return 1;
-      if (siwxKeys.has(k) || publicKeys.has(k) || apiKeyKeys.has(k)) return 2;
-      if (testedKeys.has(k)) return 3;
-      return 4; // non-paid — skipped
-    };
-    return [...resources].sort((a, b) => priority(a) - priority(b));
-  }, [
-    resources,
-    invalidKeys,
-    failedKeys,
-    warningKeys,
-    siwxKeys,
-    publicKeys,
-    apiKeyKeys,
-    testedKeys,
-  ]);
-
-  const [expanded, setExpanded] = useState(false);
-  const previewResources = expanded
-    ? sortedResources
-    : sortedResources.slice(0, 8);
-  const hiddenCount = expanded
-    ? 0
-    : sortedResources.length - previewResources.length;
-
-  // Check if any URLs appear with multiple methods — show method badges when needed
-  const showMethodBadges = useMemo(() => {
-    const urls = new Set<string>();
-    for (const r of resources) {
-      if (urls.has(r.url)) return true;
-      urls.add(r.url);
-    }
-    return false;
-  }, [resources]);
-
-  return (
-    <div className="rounded-lg border bg-card p-4 space-y-3">
-      <div className="flex items-center gap-3">
-        {preview?.favicon ? (
-          <Favicon
-            url={preview.favicon}
-            className="size-8 rounded-md border bg-background shrink-0"
-          />
-        ) : (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="relative shrink-0 cursor-help">
-                  <Favicon
-                    url={null}
-                    className="size-8 rounded-md border bg-background"
-                  />
-                  <CircleHelp className="absolute -right-1 -top-1 size-3 text-muted-foreground" />
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                Add a favicon to help your API stand out
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-        <div className="min-w-0">
-          <p className="text-sm font-medium truncate">
-            {preview?.title ?? urlOrigin ?? 'Discovered API'}
-          </p>
-          {preview?.description && (
-            <p className="text-xs text-muted-foreground line-clamp-1">
-              {preview.description}
-            </p>
-          )}
-        </div>
-      </div>
-      {!preview?.favicon && (
-        <p className="text-xs text-yellow-600 dark:text-yellow-500 flex items-center gap-1.5">
-          <TriangleAlert className="size-3 shrink-0" />
-          Serve a <code className="font-mono">/favicon.ico</code> at your API
-          root to display an icon.
-        </p>
-      )}
-      {!contactEmail && (
-        <div className="text-xs text-yellow-600 dark:text-yellow-500 space-y-1.5">
-          <p className="flex items-start gap-1.5">
-            <TriangleAlert className="size-3 shrink-0 mt-0.5" />
-            <span>
-              Add{' '}
-              <code className="font-mono bg-muted px-1 rounded text-[11px]">
-                info.contact.email
-              </code>{' '}
-              to your openapi.json to verify ownership and let users contact
-              you.
-            </span>
-          </p>
-          <p className="pl-[18px] text-foreground">
-            <DiscoveryActions
-              label="Have your agent add it with this prompt"
-              customPrompt={CONTACT_EMAIL_PROMPT}
-            />{' '}
-            or{' '}
-            <Link
-              href="/discovery#merchant-dashboard"
-              className="underline underline-offset-2 hover:text-foreground transition-colors"
-            >
-              learn more
-            </Link>
-          </p>
-        </div>
-      )}
-      {isBatchTestLoading ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
-          <Loader2 className="size-3 animate-spin" />
-          Verifying {resources.length} endpoints...
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setExpanded(!expanded)}
-          className="w-full text-left"
-        >
-          <ul className="space-y-0.5 text-xs text-muted-foreground">
-            {previewResources.map(resource => {
-              const k = rk(resource);
-              return (
-                <li
-                  key={k}
-                  className="font-mono truncate flex items-center gap-1.5"
-                >
-                  {nonPaidKeys.has(k) ? (
-                    <Minus className="size-3 text-muted-foreground/40 shrink-0" />
-                  ) : invalidKeys.has(k) ? (
-                    <X className="size-3 text-red-500 shrink-0" />
-                  ) : siwxKeys.has(k) ? (
-                    <Check className="size-3 text-primary shrink-0" />
-                  ) : publicKeys.has(k) ? (
-                    <Check className="size-3 text-sky-600 shrink-0" />
-                  ) : apiKeyKeys.has(k) ? (
-                    <Check className="size-3 text-muted-foreground shrink-0" />
-                  ) : warningKeys.has(k) ? (
-                    <TriangleAlert className="size-3 text-yellow-500 shrink-0" />
-                  ) : testedKeys.has(k) ? (
-                    <Check className="size-3 text-green-600 shrink-0" />
-                  ) : failedKeys.has(k) ? (
-                    <X className="size-3 text-red-500 shrink-0" />
-                  ) : null}
-                  <span
-                    className={
-                      nonPaidKeys.has(k)
-                        ? 'line-through text-muted-foreground/40'
-                        : undefined
-                    }
-                  >
-                    {showMethodBadges && resource.method && (
-                      <span className="text-[10px] font-semibold text-muted-foreground/70 mr-1">
-                        {resource.method}
-                      </span>
-                    )}
-                    {toPathLabel(resource.url)}
-                  </span>
-                </li>
-              );
-            })}
-            {!expanded && hiddenCount > 0 && (
-              <li className="text-muted-foreground/60 hover:text-muted-foreground transition-colors">
-                + {hiddenCount} more
-              </li>
-            )}
-            {expanded && sortedResources.length > 8 && (
-              <li className="text-muted-foreground/60 hover:text-muted-foreground transition-colors">
-                show less
-              </li>
-            )}
-          </ul>
-        </button>
-      )}
-    </div>
-  );
-}

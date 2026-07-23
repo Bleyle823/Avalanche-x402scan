@@ -1,23 +1,21 @@
-import type {
-  EndpointMethodAdvisory,
-  AuditWarning,
-} from '@agentcash/discovery';
+import type { ParsedX402Response } from '@/lib/x402';
 
 export interface TestedResource {
   success: true;
   url: string;
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   description: string | null;
-  parsed: EndpointMethodAdvisory;
-  warnings: AuditWarning[];
+  parsed: ParsedX402Response;
 }
 
 export interface FailedResource {
   success: false;
   url: string;
-  method?: string;
   error: string;
-  issues?: AuditWarning[];
-  /** HTTP status code from the probe attempt, when available. */
-  statusCode?: number;
+  status?: number;
+  statusText?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  parseErrors?: string[];
+  triedMethods?: string[];
 }

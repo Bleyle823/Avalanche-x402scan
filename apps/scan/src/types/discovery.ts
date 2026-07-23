@@ -1,8 +1,9 @@
 /**
  * x402 Discovery Types
+ *
+ * Types for the x402 discovery protocol, supporting both DNS TXT records
+ * and .well-known/x402 discovery documents.
  */
-
-import type { AuthMode } from '@agentcash/discovery';
 
 /**
  * A discovered resource with URL and optional HTTP method.
@@ -10,51 +11,58 @@ import type { AuthMode } from '@agentcash/discovery';
  */
 export interface DiscoveredResource {
   url: string;
-  method?:
-    | 'GET'
-    | 'POST'
-    | 'PUT'
-    | 'PATCH'
-    | 'DELETE'
-    | 'HEAD'
-    | 'OPTIONS'
-    | 'TRACE';
-  /** Auth classification from discovery (paid, siwx, apiKey, apiKey+paid, unprotected). */
-  authMode?: AuthMode;
-  /** Pricing mode from discovery doc ("fixed" | "dynamic"). */
-  pricingMode?: string;
-  /** Price string from discovery doc (e.g. "50-300.00 USD"). */
-  price?: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** If true, this resource failed validation */
   invalid?: boolean;
   /** Error message if resource is invalid */
   invalidReason?: string;
 }
 
-export type { AuthMode };
+/**
+ * Parsed DNS TXT record for x402 discovery.
+ * Format: v=x4021;[descriptor=<desc>;]url=<https_url>
+ */
+export interface X402DnsTxtRecord {
+  version: 'x4021';
+  descriptor?: string;
+  url: string;
+}
 
-export type DiscoverySource =
-  | 'openapi'
-  | 'well-known'
-  | 'probe'
-  | 'interop-mpp';
+/**
+ * Result from DNS TXT record lookup for _x402.{hostname}
+ */
+export interface X402DnsLookupResult {
+  found: boolean;
+  records: X402DnsTxtRecord[];
+  error?: string;
+}
+
+/**
+ * x402 discovery document structure.
+ * Served at /.well-known/x402 or a URL specified in DNS TXT record.
+ */
+export interface X402DiscoveryDocument {
+  version: 1;
+  resources: string[];
+  /** Optional instructions for AI agents consuming this API */
+  instructions?: string;
+  /**
+   * Optional ownership proofs - signatures of the origin string using the payTo address private key.
+   * Used to verify the resource owner is the actual recipient of funds (prevents spoofing attacks).
+   * Each proof is a signature that can be verified against the payTo address in the resource's accepts.
+   */
+  ownershipProofs?: string[];
+}
 
 /**
  * Result from fetching and parsing discovery documents.
  */
 export interface X402DiscoveryResult {
   success: boolean;
-  source?: DiscoverySource;
+  source?: 'dns' | 'well-known';
   /** Resources with URLs and optional methods */
   resources: DiscoveredResource[];
-  /**
-   * OpenAPI info.title / info.description / info.version when discovery used
-   * the origin's OpenAPI document. Falls back source for origin metadata when
-   * the origin's homepage isn't HTML (e.g. APIs that serve JSON at /).
-   */
-  info?: { title: string; description?: string; version?: string };
-  /** Contact email extracted from info.contact.email in the OpenAPI spec. */
-  contactEmail?: string;
+  discoveryUrls: string[];
   /** Optional instructions for AI agents consuming this API */
   instructions?: string;
   /**
@@ -76,7 +84,7 @@ export interface X402DiscoveryResult {
  */
 export interface DiscoveryInfo {
   found: boolean;
-  source?: DiscoverySource;
+  source?: 'dns' | 'well-known';
   otherResourceCount: number;
   origin: string;
   resources?: string[];

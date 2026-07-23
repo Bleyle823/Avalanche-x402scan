@@ -4,7 +4,6 @@ import { Breadcrumb } from '../../_components/breadcrumb';
 
 import { Separator } from '../../_components/separator';
 import { api } from '@/trpc/server';
-import { cleanExternalText, truncateAtDelimiter } from '@/lib/utils';
 import { notFound } from 'next/navigation';
 
 export default async function OriginLayout({
@@ -29,11 +28,7 @@ export default async function OriginLayout({
       <Breadcrumb
         href={`/server/${id}`}
         image={origin.favicon}
-        name={
-          origin.title
-            ? truncateAtDelimiter(cleanExternalText(origin.title))
-            : new URL(origin.origin).hostname
-        }
+        name={origin.title ?? new URL(origin.origin).hostname}
         Fallback={Wallet}
         mobileHideText
         className="hidden md:block min-w-0"

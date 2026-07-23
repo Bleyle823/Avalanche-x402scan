@@ -92,15 +92,19 @@ const HeaderCellInternal: React.FC<HeaderCellInternalProps> = ({
   onClick,
   children,
 }: HeaderCellInternalProps) => {
+  const isFinancial =
+    label === 'Amount' || label === 'Txn Fee' || label === 'Volume';
+
   return (
     <div
       className={cn(
-        'flex items-center justify-center gap-1 text-sm text-muted-foreground w-fit',
+        'flex items-center justify-center gap-1.5 text-xs font-medium tracking-wide w-fit',
+        isFinancial ? 'text-primary/80' : 'text-muted-foreground',
         className
       )}
       onClick={onClick}
     >
-      <Icon className="size-3" />
+      <Icon className="size-3 opacity-70" />
       {label}
       {children}
     </div>

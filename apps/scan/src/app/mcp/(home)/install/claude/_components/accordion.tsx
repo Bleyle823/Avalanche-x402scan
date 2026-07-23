@@ -48,10 +48,10 @@ export const ClaudeAccordion: React.FC<McpSearchParams> = ({ invite }) => {
         continueText: 'I Have Claude Desktop',
       },
       {
-        title: 'Download the x402scan Extension',
+        title: 'Download the Avax402 Extension',
         content: (
           <p>
-            The x402scan MCP is available as a{' '}
+            The Avax402 MCP is available as a{' '}
             <a
               href="https://www.anthropic.com/engineering/desktop-extensions"
               target="_blank"
@@ -74,7 +74,7 @@ export const ClaudeAccordion: React.FC<McpSearchParams> = ({ invite }) => {
               const url = URL.createObjectURL(blob);
               const link = document.createElement('a');
               link.href = url;
-              link.setAttribute('download', 'x402.mcpb');
+              link.setAttribute('download', 'avax402.mcpb');
               document.body.appendChild(link);
               link.click();
               link.parentNode?.removeChild(link);
@@ -109,8 +109,8 @@ export const ClaudeAccordion: React.FC<McpSearchParams> = ({ invite }) => {
                       </span>
                     </p>
                     <p>
-                      While this is true for all local MCP servers, x402scan
-                      only uses the{' '}
+                      While this is true for all local MCP servers, Avax402 only
+                      uses the{' '}
                       <span className="font-mono border rounded-md px-1">
                         .x402scan
                       </span>{' '}
@@ -119,14 +119,14 @@ export const ClaudeAccordion: React.FC<McpSearchParams> = ({ invite }) => {
                     <p>
                       You can verify this by checking the{' '}
                       <a
-                        href="https://github.com/Merit-Systems/x402scan/tree/main/packages/external/mcp"
+                        href="https://github.com/TeneoProtocolAI/x402scan/tree/main/packages/external/mcp"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-semibold text-primary underline"
                       >
                         Source Code
                       </a>{' '}
-                      of the x402scan MCP.
+                      of the Avax402 MCP.
                     </p>
                   </div>
                 </AccordionContent>
@@ -147,9 +147,9 @@ export const ClaudeAccordion: React.FC<McpSearchParams> = ({ invite }) => {
                     your invite code:
                   </p>
                   <div className="bg-muted p-2 rounded-lg flex justify-between items-center gap-2">
-                    <p>Redeem my invite code {invite} on the x402scan MCP</p>
+                    <p>Redeem my invite code {invite} on the Avax402 MCP</p>
                     <CopyButton
-                      text={`Redeem my invite code ${invite} on the x402scan MCP`}
+                      text={`Redeem my invite code ${invite} on the Avax402 MCP`}
                     />
                   </div>
                 </div>

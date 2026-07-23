@@ -1,6 +1,6 @@
-# x402scan-mcp
+# Avax402 MCP (`@x402scan/mcp`)
 
-MCP server for calling [x402](https://x402.org)-protected APIs with automatic payment handling.
+MCP server for calling [x402](https://x402.org)-protected APIs with automatic payment handling. Part of **Avax402**, a fork of Merit Systems x402scan.
 
 ## Install
 
@@ -97,7 +97,7 @@ On first run, a wallet is generated at `~/.x402scan-mcp/wallet.json`. Deposit US
 | `redeem_invite`          | Redeem an invite code to receive USDC                        |
 | `check_endpoint_schema`  | Check if endpoint is x402-protected, get pricing/schema/auth |
 | `discover_api_endpoints` | Discover x402 resources from origin's .well-known/x402       |
-| `report_error`           | Report critical MCP tool bugs to x402scan developers         |
+| `report_error`           | Report critical MCP tool bugs to Avax402 developers         |
 
 ## Environment
 
@@ -148,17 +148,22 @@ Results are posted back to your PR with a link to detailed metrics.
 
 ### Local Evaluation
 
+For local development, you can run evals directly:
+
+```bash
+# Run local evals in this package
+pnpm evals
+
+# Or run smoke tests
+pnpm evals:single-prompt
+```
+
+For the full CI/CD eval suite, clone [x402-evals](https://github.com/merit-systems/x402-evals) and run:
+
 ```bash
 # In x402-evals repo
 MCP_SERVER_DIR=/path/to/x402scan/packages/external/mcp/dist/esm pnpm --filter @x402-evals/promptfoo eval
 ```
-
-### Evals on changes to enrichx402 or stablestudio
-
-1. Make a PR in enrichx402 and generate a preview URL with vercel
-2. Make a branch in the x402scan repo
-3. Replace the enrichx402.com URL in `src/shared/origins.ts` with your preview URL
-4. Push and make a PR, then comment on it with "/eval full" (or smoke, regression)
 
 ## Publishing
 

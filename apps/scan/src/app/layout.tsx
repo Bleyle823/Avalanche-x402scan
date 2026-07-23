@@ -35,17 +35,17 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 });
 
-const siteDescription =
-  'Explore the x402 ecosystem. View transactions, sellers, origins and resources. Explore the future of agentic commerce.';
-
 export const metadata: Metadata = {
   title: {
-    default: 'x402scan | x402 Ecosystem Explorer',
-    template: '%s | x402scan',
+    default: 'Avax402 | Avalanche x402 Ecosystem Explorer',
+    template: '%s | Avax402',
   },
-  description: siteDescription,
+  description:
+    'Avalanche-first x402 ecosystem explorer. View transactions, sellers, origins and resources on Avalanche C-Chain.',
   keywords: [
     'x402',
+    'Avalanche',
+    'Avax402',
     'blockchain',
     'ecosystem',
     'transactions',
@@ -56,9 +56,9 @@ export const metadata: Metadata = {
     'analytics',
     'sellers',
   ],
-  authors: [{ name: 'x402scan' }],
-  creator: 'x402scan',
-  publisher: 'x402scan',
+  authors: [{ name: 'Avax402' }],
+  creator: 'Avax402',
+  publisher: 'Avax402',
   robots: {
     index: true,
     follow: true,
@@ -71,7 +71,7 @@ export const metadata: Metadata = {
     },
   },
   appleWebApp: {
-    title: 'x402scan',
+    title: 'Avax402',
     statusBarStyle: 'black-translucent',
   },
   metadataBase: new URL(env.NEXT_PUBLIC_APP_URL),
@@ -92,43 +92,11 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: LayoutProps<'/'>) {
   await connection();
-  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '');
-  const jsonLd = [
-    {
-      '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      name: 'x402scan',
-      url: appUrl,
-      description: siteDescription,
-      potentialAction: {
-        '@type': 'SearchAction',
-        target: `${appUrl}/?q={search_term_string}`,
-        'query-input': 'required name=search_term_string',
-      },
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'Organization',
-      name: 'x402scan',
-      url: appUrl,
-      sameAs: [
-        'https://github.com/Merit-Systems/x402scan',
-        'https://x.com/x402scan',
-      ],
-    },
-  ];
-
   return (
     <html lang="en" suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
-          }}
-        />
         <Toaster />
         <SpeedInsights />
         <Analytics />

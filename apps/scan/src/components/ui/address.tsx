@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 
 import { Copyable } from './copyable';
 
-import { addressTextClassName, cn, formatAddress } from '@/lib/utils';
+import { cn, formatAddress } from '@/lib/utils';
 
 interface Props {
   address: string;
@@ -23,13 +23,27 @@ export const Address: React.FC<Props> = ({
   disableCopy,
 }) => {
   const formattedAddress = formatAddress(address);
-  const addressClassName = cn(addressTextClassName, 'text-xs', className);
 
   if (disableCopy) {
-    return <span className={addressClassName}>{formattedAddress}</span>;
+    return (
+      <span
+        className={cn(
+          'font-mono text-xs text-explorer-link',
+          className
+        )}
+      >
+        {formattedAddress}
+      </span>
+    );
   }
   const addressComponent = (
-    <Copyable value={address} className={addressClassName}>
+    <Copyable
+      value={address}
+      className={cn(
+        'font-mono text-xs text-explorer-link hover:text-primary transition-colors',
+        className
+      )}
+    >
       {formattedAddress}
     </Copyable>
   );

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import { httpBatchLink, loggerLink } from '@trpc/client';
+import { httpLink, loggerLink } from '@trpc/client';
 import { createTRPCReact } from '@trpc/react-query';
 import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server';
 
@@ -39,7 +39,7 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
             env.NEXT_PUBLIC_NODE_ENV === 'development' ||
             (op.direction === 'down' && op.result instanceof Error),
         }),
-        httpBatchLink({
+        httpLink({
           transformer: SuperJSON,
           url: getBaseUrl() + '/api/trpc',
           headers: () => {
@@ -47,7 +47,6 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
             headers.set('x-trpc-source', 'nextjs-react');
             return headers;
           },
-          maxURLLength: 2048,
         }),
       ],
     })

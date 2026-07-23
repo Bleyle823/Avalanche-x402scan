@@ -1,5 +1,9 @@
 import { Network } from '../types';
-import { USDC_BASE_TOKEN, USDC_SOLANA_TOKEN } from '../constants';
+import {
+  USDC_AVALANCHE_TOKEN,
+  USDC_BASE_TOKEN,
+  USDC_SOLANA_TOKEN,
+} from '../constants';
 
 import type { Facilitator, FacilitatorConfig } from '../types';
 
@@ -15,7 +19,7 @@ export const payaiFacilitator = {
   id: 'payAI',
   metadata: {
     name: 'PayAI',
-    image: 'https://x402scan.com/payai.png',
+    image: '/payai.png',
     docsUrl: 'https://payai.network',
     color: '#9F3EC9',
   },
@@ -114,6 +118,16 @@ export const payaiFacilitator = {
         address: '0x9df61a719ddae27c20a63a417271cc2c704654bd',
         tokens: [USDC_BASE_TOKEN],
         dateOfFirstTransaction: new Date('2025-12-08'),
+      },
+    ],
+    // Primary Avalanche settler from PayAI /supported (signers["eip155:*"][0] /
+    // upto facilitatorAddress for eip155:43114). Other eip155 signers have no
+    // Avalanche activity yet — add them here when they start settling on 43114.
+    [Network.AVALANCHE]: [
+      {
+        address: '0xc6699d2aada6c36dfea5c248dd70f9cb0235cb63',
+        tokens: [USDC_AVALANCHE_TOKEN],
+        dateOfFirstTransaction: new Date('2025-05-18'),
       },
     ],
   },

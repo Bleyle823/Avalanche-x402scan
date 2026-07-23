@@ -31,7 +31,7 @@ export const getClient = async ({ client: flagClient, yes }: InstallFlags) => {
     log.error(`${flagClient} is not a valid client. Please select a client`);
   }
   const client = await select({
-    message: 'Where would you like to install the x402scan MCP server?',
+    message: 'Where would you like to install the Avax402 MCP server?',
     options: Object.values(Clients).map(client => {
       const metadata = clientMetadata[client];
       return {

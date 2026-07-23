@@ -100,8 +100,8 @@ export const ActivityCharts: React.FC<Props> = ({ address }) => {
             amount: formatTokenAmount(BigInt(overallStats.total_amount)),
           },
           items: {
-            type: 'bar',
-            bars: [
+            type: 'area',
+            areas: [
               {
                 dataKey: 'total_amount',
                 color: 'var(--color-primary)',
@@ -169,7 +169,7 @@ export const LoadingActivityCharts = () => {
     <LoadingMultiCharts
       tabs={[
         { type: 'bar', label: 'Transactions' },
-        { type: 'bar', label: 'Volume' },
+        { type: 'area', label: 'Volume' },
         { type: 'bar', label: 'Buyers' },
       ]}
     />

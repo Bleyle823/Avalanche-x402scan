@@ -10,7 +10,7 @@ export const ObservabilityBanner = () => {
         </h2>
         <p className="text-xs md:text-sm text-muted-foreground">
           This data is collected for all requests going through{' '}
-          <i>proxy.x402scan.com</i>
+          <i>proxy</i> (configured via NEXT_PUBLIC_PROXY_URL)
         </p>
       </div>
     </div>

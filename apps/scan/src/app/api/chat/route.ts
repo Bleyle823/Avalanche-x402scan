@@ -31,10 +31,12 @@ import type { LanguageModel, UIMessage } from 'ai';
 
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 
+import { env } from '@/env';
+
 const openrouter = createOpenRouter({
   headers: {
-    'HTTP-Referer': 'https://x402scan.com',
-    'X-Title': 'x402scan',
+    'HTTP-Referer': env.NEXT_PUBLIC_APP_URL,
+    'X-Title': 'Avax402',
   },
 });
 

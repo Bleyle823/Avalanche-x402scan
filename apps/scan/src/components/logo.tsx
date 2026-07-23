@@ -20,7 +20,7 @@ export const Logo = React.forwardRef<HTMLDivElement, LogoProps>(
       >
         <Image
           src="/logo.svg"
-          alt="x402scan Logo"
+          alt="Avax402 Logo"
           width={200}
           height={200}
           className={cn('size-6', className)}

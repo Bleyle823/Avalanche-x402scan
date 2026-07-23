@@ -1,9 +1,6 @@
 import type { PaymentRequired } from '@x402/core/types';
 import type { DiscoveryExtension } from '@x402/extensions/bazaar';
-import type {
-  SIWxExtension,
-  CompleteSIWxInfo,
-} from '@x402/extensions/sign-in-with-x';
+import type { SIWxExtensionInfo } from '@x402scan/siwx/types';
 
 const getBazaarExtension = (extensions: PaymentRequired['extensions']) => {
   const { bazaar } = extensions ?? {};
@@ -16,20 +13,16 @@ const getBazaarExtension = (extensions: PaymentRequired['extensions']) => {
 };
 
 export const getInputSchema = (extensions: PaymentRequired['extensions']) =>
-  getBazaarExtension(extensions)?.schema.properties.input as
-    | Record<string, unknown>
+  getBazaarExtension(extensions)?.schema.properties.input;
+
+export const getSiwxExtension = (extensions: PaymentRequired['extensions']) => {
+  const siwx = extensions?.['sign-in-with-x'] as
+    | { info?: SIWxExtensionInfo }
     | undefined;
 
-export const getSiwxExtension = (
-  extensions: PaymentRequired['extensions']
-): CompleteSIWxInfo | undefined => {
-  const siwx = extensions?.['sign-in-with-x'] as SIWxExtension | undefined;
-  if (!siwx?.info || !siwx?.supportedChains?.length) return undefined;
+  if (!siwx?.info) {
+    return undefined;
+  }
 
-  const evmChain = siwx.supportedChains.find(c =>
-    c.chainId.startsWith('eip155:')
-  );
-  if (!evmChain) return undefined;
-
-  return { ...siwx.info, chainId: evmChain.chainId, type: evmChain.type };
+  return siwx.info;
 };

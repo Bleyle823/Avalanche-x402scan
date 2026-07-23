@@ -34,9 +34,9 @@ export const Heading: React.FC<HeadingProps> = ({
     >
       <div className="flex items-center gap-4 shrink-0 flex-1">
         {icon}
-        <div className="flex flex-col gap-1 md:gap-3 text-left">
+        <div className="flex flex-col gap-1 md:gap-2 text-left">
           {typeof title === 'string' ? (
-            <h1 className="text-2xl md:text-4xl font-bold font-mono">
+            <h1 className="text-2xl md:text-4xl font-bold font-mono tracking-tight">
               {title}
             </h1>
           ) : (
@@ -44,7 +44,7 @@ export const Heading: React.FC<HeadingProps> = ({
           )}
           {description &&
             (typeof description === 'string' ? (
-              <p className="text-muted-foreground/80 text-sm md:text-base">
+              <p className="text-muted-foreground text-sm md:text-base">
                 {description}
               </p>
             ) : (
@@ -140,7 +140,7 @@ export const Section = <T extends string>({
   href,
 }: SectionProps<T>) => {
   return (
-    <div className={cn('flex flex-col gap-4 md:gap-6', className)}>
+    <div className={cn('flex flex-col gap-4 md:gap-5', className)}>
       <div className="flex flex-col gap-1">
         <div className="flex justify-between items-center">
           {href ? (
@@ -153,7 +153,7 @@ export const Section = <T extends string>({
           {actions}
         </div>
         {description && (
-          <p className="text-muted-foreground text-sm md:text-base">
+          <p className="text-muted-foreground text-sm md:text-[0.9375rem]">
             {description}
           </p>
         )}

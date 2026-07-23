@@ -2,14 +2,13 @@ import z from 'zod';
 
 import { Chain, SUPPORTED_CHAINS } from '@/types/chain';
 
-import { isAddress } from 'viem';
+import { getAddress, isAddress, type Address } from 'viem';
 import type { MixedAddress, SolanaAddress } from '@/types/address';
-import type { Address } from 'viem';
 
 export const ethereumAddressSchema = z
   .string()
-  .refine(a => isAddress(a, { strict: false }), 'Invalid EVM address')
-  .transform(a => a.toLowerCase() as Address);
+  .regex(/^0x[a-fA-F0-9]{40}$/, 'Invalid Ethereum address')
+  .transform(address => address.toLowerCase() as Address);
 
 export const sortingSchema = (sortIds: string[] | readonly string[]) =>
   z.object({
@@ -42,8 +41,13 @@ export const timeframeSchema = z.union([
   }),
 ]);
 
-export const sendUsdcBodySchema = z.object({
-  amount: z.number(),
+export const sendUsdcQueryParamsSchema = z.object({
+  amount: z.coerce.number(),
   address: mixedAddressSchema,
   chain: supportedChainSchema,
 });
+
+export const evmAddressSchema = z
+  .string()
+  .refine(isAddress, 'Invalid EVM address')
+  .transform(a => getAddress(a));

@@ -1,7 +1,5 @@
 import { useWalletClient } from 'wagmi';
 
-import { useIsInitialized } from '@coinbase/cdp-hooks';
-
 import { ConnectWalletState } from '../1-connect';
 import { LoadingState } from '../2-loading-balance';
 import { AddFundsState } from '../3-add-funds';
@@ -10,9 +8,13 @@ import { PriceConfirmationDialog } from '../price-confirmation-dialog';
 
 import { useEvmTokenBalance } from '@/app/(app)/_hooks/balance/token/use-evm-token-balance';
 import { useEvmX402FetchWithConfirmation } from '@/app/(app)/_hooks/x402/evm-with-confirmation';
+import { useIsInitializedSafe } from '@/app/_contexts/cdp';
 
 import { convertTokenAmount } from '@/lib/token';
 import { usdc } from '@/lib/tokens/usdc';
+
+import { Chain } from '@/types/chain';
+import { AvalancheUsdcCallout } from '@/app/(app)/_components/avalanche/usdc-callout';
 
 import type { SupportedChain } from '@/types/chain';
 import type { UseMutationOptions } from '@tanstack/react-query';
@@ -41,7 +43,7 @@ export const FetchEvm: React.FC<Props> = ({
 }) => {
   const { data: walletClient, isLoading: isLoadingWalletClient } =
     useWalletClient();
-  const { isInitialized } = useIsInitialized();
+  const { isInitialized } = useIsInitializedSafe();
 
   const {
     mutate: execute,
@@ -76,7 +78,12 @@ export const FetchEvm: React.FC<Props> = ({
   });
 
   if (!walletClient) {
-    return <ConnectWalletState chain={chain} />;
+    return (
+      <div className="flex flex-col gap-2">
+        {chain === Chain.AVALANCHE && <AvalancheUsdcCallout />}
+        <ConnectWalletState chain={chain} />
+      </div>
+    );
   }
 
   if (isLoadingBalance) {

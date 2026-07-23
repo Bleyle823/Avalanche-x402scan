@@ -7,16 +7,17 @@ export default function HomeLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col flex-1">
+    <div className="flex flex-col flex-1 explorer-atmosphere">
       <Nav
         tabs={[
           {
-            label: 'Discover',
+            label: 'Overview',
             href: '/',
           },
           {
-            label: 'All',
-            href: '/all',
+            label: 'Composer',
+            href: '/composer' as const,
+            subRoutes: ['/composer/chat', '/composer/agent'],
           },
           {
             label: 'Marketplace',
@@ -32,7 +33,7 @@ export default function HomeLayout({
             href: '/facilitators',
           },
           {
-            label: 'Networks',
+            label: 'Avalanche',
             href: '/networks',
           },
           {

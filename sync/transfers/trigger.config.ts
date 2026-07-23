@@ -1,8 +1,11 @@
 import { defineConfig } from '@trigger.dev/sdk/v3';
 import { prismaExtension } from '@trigger.dev/build/extensions/prisma';
+import { additionalPackages } from '@trigger.dev/build/extensions/core';
 
 export default defineConfig({
-  project: 'proj_gwxcbnozwwzpeqgrhynz',
+  // Override with your Trigger.dev project ref (Dashboard → Project settings).
+  // Merit production default kept for deploy compatibility.
+  project: process.env.TRIGGER_PROJECT_REF ?? 'proj_gwxcbnozwwzpeqgrhynz',
   runtime: 'node-22',
   logLevel: 'log',
   // The max compute seconds a task is allowed to run. If the task run exceeds this duration, it will be stopped.
@@ -24,6 +27,9 @@ export default defineConfig({
     extensions: [
       prismaExtension({
         mode: 'modern',
+      }),
+      additionalPackages({
+        packages: ['@prisma/client'],
       }),
     ],
   },

@@ -11,7 +11,7 @@ export async function sendDiscordAlert(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      username: 'x402scan Balance Monitor',
+      username: 'Avax402 Balance Monitor',
       embeds: [
         {
           title: `🚨 Low ${currencyName} Balance Alert`,
@@ -35,7 +35,7 @@ export async function sendDiscordAlert(
             },
           ],
           timestamp: new Date().toISOString(),
-          footer: { text: 'x402scan Balance Monitor' },
+          footer: { text: 'Avax402 Balance Monitor' },
         },
       ],
     }),

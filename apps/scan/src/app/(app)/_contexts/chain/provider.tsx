@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react';
 import { ChainContext } from './context';
 
-import type { Chain } from '@/types/chain';
+import { Chain } from '@/types/chain';
 import { useSearchParams } from 'next/navigation';
 import { parseChain } from '@/app/(app)/_lib/chain/parse';
 import {
-  getDataChainCookieClient,
+  getDataChainCookieClientWithDefault,
   setDataChainCookieClient,
 } from './cookies/client';
 
@@ -17,8 +17,8 @@ interface Props {
 
 export const ChainProvider: React.FC<Props> = ({ children }) => {
   const searchParams = useSearchParams();
-  const [chain, setChainState] = useState<Chain | undefined>(
-    parseChain(searchParams.get('chain')) ?? getDataChainCookieClient()
+  const [chain, setChainState] = useState<Chain | undefined>(() =>
+    parseChain(searchParams.get('chain')) ?? getDataChainCookieClientWithDefault()
   );
 
   useEffect(() => {

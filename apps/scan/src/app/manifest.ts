@@ -2,10 +2,10 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'x402scan',
-    short_name: 'x402scan',
+    name: 'Avax402',
+    short_name: 'Avax402',
     description:
-      'Explore the x402 ecosystem. View transactions, sellers, origins and resources. Explore the future of agentic commerce.',
+      'Avalanche-first x402 ecosystem explorer. View transactions, sellers, origins and resources on Avalanche C-Chain.',
     start_url: '/',
     display: 'standalone',
     theme_color: '#ffffff',

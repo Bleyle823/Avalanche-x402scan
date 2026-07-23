@@ -11,7 +11,7 @@ export const openfacilitatorFacilitator = {
   id: 'openfacilitator',
   metadata: {
     name: 'OpenFacilitator',
-    image: 'https://x402scan.com/openfacilitator.svg',
+    image: '/openfacilitator.svg',
     docsUrl: 'https://www.openfacilitator.io',
     color: '#0B64F4',
   },

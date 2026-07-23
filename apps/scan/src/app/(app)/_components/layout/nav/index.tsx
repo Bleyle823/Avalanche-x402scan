@@ -46,9 +46,9 @@ export const Nav = <T extends string>({ tabs }: Props<T>) => {
     buttonRefs[hoveredTabIndex ?? -1]?.getBoundingClientRect();
 
   return (
-    <div className="w-full max-w-full overflow-x-auto overflow-y-hidden border-b px-2 md:px-6 pt-2.5 sticky top-0 z-10 bg-card no-scrollbar">
+    <div className="w-full max-w-full overflow-x-auto overflow-y-hidden border-b border-border/70 px-2 md:px-6 pt-2.5 sticky top-0 z-10 bg-card/90 backdrop-blur-md no-scrollbar shadow-xs">
       <nav
-        className="bg-card w-full relative h-full"
+        className="bg-transparent w-full relative h-full"
         ref={navRef}
         onPointerLeave={() => setHoveredTabIndex(null)}
       >
@@ -75,7 +75,7 @@ export const Nav = <T extends string>({ tabs }: Props<T>) => {
                     {tab.label}
                     {tab.external && <ExternalLink className="size-4" />}
                     {tab.isNew && (
-                      <span className="text-xs bg-primary/20 border-primary text-primary border px-1.5 rounded-md">
+                      <span className="text-xs bg-primary/15 border-primary/40 text-primary border px-1.5 rounded-full">
                         New
                       </span>
                     )}

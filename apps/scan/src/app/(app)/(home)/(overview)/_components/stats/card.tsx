@@ -81,7 +81,6 @@ export const OverallStatsCard = <T extends Record<string, number>>({
           bars={items.bars}
           height={100}
           tooltipRows={tooltipRows}
-          cursor={false}
         />
       ) : (
         <BaseAreaChart
@@ -89,7 +88,6 @@ export const OverallStatsCard = <T extends Record<string, number>>({
           areas={items.areas}
           height={100}
           tooltipRows={tooltipRows}
-          cursor={false}
         />
       )}
     </OverallStatsCardContainer>
@@ -127,12 +125,17 @@ const OverallStatsCardContainer = ({
   value: React.ReactNode;
 }) => {
   return (
-    <Card>
-      <CardHeader className="space-y-0">
-        <CardDescription>{title}</CardDescription>
+    <Card className="overflow-hidden border-border/70 shadow-sm hover:shadow-md transition-shadow">
+      <CardHeader className="space-y-1 pb-2">
+        <div className="flex items-center gap-2">
+          <span className="size-1.5 rounded-full bg-primary shrink-0" />
+          <CardDescription className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {title}
+          </CardDescription>
+        </div>
         {value}
       </CardHeader>
-      {children}
+      <div className="px-1 pb-1">{children}</div>
     </Card>
   );
 };

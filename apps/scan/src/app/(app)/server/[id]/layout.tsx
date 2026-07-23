@@ -1,6 +1,5 @@
 import { Nav } from '@/app/(app)/_components/layout/nav';
 import { env } from '@/env';
-import { cleanExternalText } from '@/lib/utils';
 import { api } from '@/trpc/server';
 import type { Metadata } from 'next';
 
@@ -16,6 +15,10 @@ export default async function OriginLayout({
           {
             label: 'Overview',
             href: `/server/${id}`,
+          },
+          {
+            label: 'Agents',
+            href: `/server/${id}/agents`,
           },
         ]}
       />
@@ -34,10 +37,8 @@ export async function generateMetadata({
     return { title: 'Server not found' };
   }
 
-  const title = origin.title ? cleanExternalText(origin.title) : origin.origin;
-  const description = origin.description
-    ? cleanExternalText(origin.description)
-    : `Explore ${title} on x402scan`;
+  const title = origin.title ?? origin.origin;
+  const description = origin.description ?? `Explore ${title} on Avax402`;
 
   const imageUrl = origin.ogImages?.[0]?.url
     ? new URL(origin.ogImages[0].url, env.NEXT_PUBLIC_APP_URL).toString()
@@ -46,9 +47,6 @@ export async function generateMetadata({
   return {
     title,
     description,
-    alternates: {
-      canonical: `/server/${id}`,
-    },
     openGraph: {
       title,
       description,

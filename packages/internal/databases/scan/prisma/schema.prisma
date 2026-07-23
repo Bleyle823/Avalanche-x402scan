@@ -79,15 +79,11 @@ enum ResourceType {
 
 model Resources {
   id          String       @id @default(uuid())
-  resource    String
-  method      String       @default("")
+  resource    String       @unique
   type        ResourceType
   x402Version Int
   lastUpdated DateTime
   metadata    Json?
-
-  // Soft delete: when set, the resource is deprecated (no longer in discovery doc)
-  deprecatedAt DateTime?
 
   originId String
 
@@ -101,9 +97,10 @@ model Resources {
   toolCalls                   ToolCall[]
   excluded                    ExcludedResource?
   metrics                     ResourceMetrics[]
+}
 
-  @@unique([resource, method])
-  @@index([deprecatedAt])
+enum AcceptsScheme {
+  exact
 }
 
 enum AcceptsNetwork {
@@ -123,7 +120,7 @@ enum AcceptsNetwork {
 model Accepts {
   id                String         @id @default(uuid())
   resourceId        String
-  scheme            String
+  scheme            AcceptsScheme
   description       String
   network           AcceptsNetwork
   maxAmountRequired BigInt
@@ -166,7 +163,6 @@ model ResourceOrigin {
   title       String?
   description String?
   favicon     String?
-  email       String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

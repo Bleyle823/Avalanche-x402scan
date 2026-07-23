@@ -15,7 +15,7 @@ export const corbitsFacilitator = {
   id: 'corbits',
   metadata: {
     name: 'Corbits',
-    image: 'https://x402scan.com/corbits.png',
+    image: '/corbits.png',
     docsUrl: 'https://corbits.dev',
     color: '#DD903A',
   },

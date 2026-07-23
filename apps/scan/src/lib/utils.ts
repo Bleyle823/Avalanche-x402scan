@@ -33,16 +33,13 @@ export const formatCurrency = (
 interface FormatCompactAgoOptions {
   addSuffix?: boolean;
   suffix?: string;
-  allowFuture?: boolean;
 }
 
 export const formatCompactAgo = (
   date: Date,
   options?: FormatCompactAgoOptions
 ) => {
-  const target =
-    !options?.allowFuture && date.getTime() > Date.now() ? new Date() : date;
-  const str = formatDistanceToNow(target, {
+  const str = formatDistanceToNow(date, {
     addSuffix: options?.addSuffix ?? true,
   });
   const formatted = str
@@ -75,9 +72,6 @@ export const formatAddress = (address: string) => {
   return address.slice(0, 6) + '...' + address.slice(-6);
 };
 
-export const addressTextClassName =
-  'font-mono [font-feature-settings:"liga"_0,"calt"_0] [font-variant-ligatures:none]';
-
 export function convertToUIMessages(messages: Message[]): UIMessage[] {
   return messages.map(message => ({
     id: message.id,
@@ -92,67 +86,13 @@ export function convertToUIMessages(messages: Message[]): UIMessage[] {
   }));
 }
 export const USDC_ADDRESS = {
+  [Chain.AVALANCHE]: '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e' as const,
   [Chain.BASE]: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913' as const,
   [Chain.SOLANA]:
     'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' as SolanaAddress,
   [Chain.POLYGON]: '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359' as const,
   [Chain.OPTIMISM]: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85' as const,
 } satisfies Record<Chain, MixedAddress>;
-
-const HTML_ENTITIES: Record<string, string> = {
-  '&amp;': '&',
-  '&lt;': '<',
-  '&gt;': '>',
-  '&quot;': '"',
-  '&#39;': "'",
-  '&apos;': "'",
-};
-
-const ENTITY_PATTERN = /&(?:amp|lt|gt|quot|#39|apos|#x[0-9a-fA-F]+|#\d+);/g;
-
-export const decodeHtmlEntities = (str: string): string =>
-  str.replace(ENTITY_PATTERN, match => {
-    if (match in HTML_ENTITIES) return HTML_ENTITIES[match]!;
-    if (match.startsWith('&#x'))
-      return String.fromCodePoint(parseInt(match.slice(3, -1), 16));
-    if (match.startsWith('&#'))
-      return String.fromCodePoint(parseInt(match.slice(2, -1), 10));
-    return match;
-  });
-
-/**
- * Repairs UTF-8 mojibake — text where UTF-8 bytes were decoded as Latin-1.
- * e.g. "Â·" → "·", "â€"" → "—"
- *
- * Re-encodes the string as Latin-1 bytes and decodes as UTF-8. Falls back
- * to the original string when the result isn't valid UTF-8 or the input
- * contains characters outside the Latin-1 range.
- */
-export const repairMojibake = (str: string): string => {
-  if (!/[\u0080-\u00ff]/.test(str)) return str;
-  try {
-    const bytes = new Uint8Array(str.length);
-    for (let i = 0; i < str.length; i++) {
-      const code = str.charCodeAt(i);
-      if (code > 0xff) return str;
-      bytes[i] = code;
-    }
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return str;
-  }
-};
-
-/**
- * Cleans a description from an external source by repairing mojibake
- * and decoding HTML entities. Use for any user-facing description that
- * originates from scraped HTML or x402 response data.
- */
-export const cleanExternalText = (str: string): string =>
-  decodeHtmlEntities(repairMojibake(str));
-
-export const truncateAtDelimiter = (text: string): string =>
-  (text.split(/\s*[—–:|]\s*|\s+-\s+/)[0] ?? text).trim();
 
 export const safeParseJson = <T>(
   value: string | null | undefined,

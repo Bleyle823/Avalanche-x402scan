@@ -1,10 +1,9 @@
 'use client';
 
-import { useChain } from '@/app/(app)/_contexts/chain/hook';
 import { useTimeRangeContext } from '@/app/(app)/_contexts/time-range/hook';
 import type { ChartData } from '@/components/ui/charts/chart/types';
 import { LoadingMultiCharts, MultiCharts } from '@/components/ui/charts/multi';
-import type { Chain } from '@/types/chain';
+import { Chain } from '@/types/chain';
 
 import { formatTokenAmount } from '@/lib/token';
 import { createTab, networks } from '@/lib/charts';
@@ -12,46 +11,43 @@ import { api } from '@/trpc/client';
 
 type NetworkKey = `${Chain}-${'transactions' | 'amount'}`;
 
+const avalancheNetworks = networks.filter(n => n.chain === Chain.AVALANCHE);
+
 export const NetworksChart = () => {
-  const { chain } = useChain();
   const { timeframe } = useTimeRangeContext();
 
   const [bucketedNetworkData] =
     api.networks.bucketedStatistics.useSuspenseQuery({
       numBuckets: 48,
       timeframe,
-      chain,
+      chain: Chain.AVALANCHE,
     });
   const [overallData] = api.public.stats.overall.useSuspenseQuery({
     timeframe,
-    chain,
+    chain: Chain.AVALANCHE,
   });
 
   const chartData: ChartData<Record<NetworkKey, number>>[] =
     bucketedNetworkData.map(item => ({
       timestamp: item.bucket_start.toISOString(),
       ...Object.entries(item.networks).reduce(
-        (acc, [network_name, network]) => ({
-          ...acc,
-          [`${network_name}-transactions`]: network.total_transactions,
-          [`${network_name}-amount`]: network.total_amount,
-        }),
+        (acc, [network_name, network]) => {
+          if (network_name !== Chain.AVALANCHE) return acc;
+          return {
+            ...acc,
+            [`${network_name}-transactions`]: network.total_transactions,
+            [`${network_name}-amount`]: network.total_amount,
+          };
+        },
         {} as Record<NetworkKey, number>
       ),
     }));
 
-  const getValueHandler = (
-    data: number,
-    id: string,
-    allData: Record<NetworkKey, number>
-  ) => {
-    const total = networks.reduce(
-      (sum, network) =>
-        sum + (allData[`${network.chain}-${id}` as NetworkKey] || 0),
-      0
-    );
-    const percentage = total > 0 ? (data / total) * 100 : 0;
-    return `${percentage.toFixed(1)}%`;
+  const getValueHandler = (data: number) => {
+    return data.toLocaleString(undefined, {
+      notation: 'compact',
+      maximumFractionDigits: 2,
+    });
   };
 
   return (
@@ -59,29 +55,28 @@ export const NetworksChart = () => {
       <MultiCharts
         chartData={chartData}
         tabs={[
-          createTab<Record<NetworkKey, number>, (typeof networks)[number]>({
+          createTab<
+            Record<NetworkKey, number>,
+            (typeof avalancheNetworks)[number]
+          >({
             label: 'Transactions',
-            stackOffset: 'expand',
+            stackOffset: 'none',
             amount: overallData.total_transactions.toLocaleString(),
-            items: networks,
+            items: avalancheNetworks,
             getKey: n => n.chain,
-            getValue: (
-              data: number,
-              dataType: string,
-              allData: Record<NetworkKey, number>
-            ) => getValueHandler(data, dataType, allData),
+            getValue: (data: number) => getValueHandler(data),
           }),
-          createTab<Record<NetworkKey, number>, (typeof networks)[number]>({
+          createTab<
+            Record<NetworkKey, number>,
+            (typeof avalancheNetworks)[number]
+          >({
             label: 'Amount',
-            stackOffset: 'expand',
+            stackOffset: 'none',
             amount: formatTokenAmount(BigInt(overallData.total_amount)),
-            items: networks,
+            items: avalancheNetworks,
             getKey: n => n.chain,
-            getValue: (
-              data: number,
-              dataType: string,
-              allData: Record<NetworkKey, number>
-            ) => getValueHandler(data, dataType, allData),
+            getValue: (data: number) =>
+              formatTokenAmount(BigInt(Math.round(data))),
           }),
         ]}
       />

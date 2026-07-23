@@ -25,7 +25,7 @@ export const aurracloudFacilitator = {
   id: 'aurracloud',
   metadata: {
     name: 'AurraCloud',
-    image: 'https://x402scan.com/aurracloud.png',
+    image: '/aurracloud.png',
     docsUrl: 'https://x402-facilitator.aurracloud.com',
     color: '#878787',
   },

@@ -7,8 +7,8 @@
   "author": "",
   "type": "commonjs",
   "scripts": {
-    "trigger:dev": "trigger dev",
-    "trigger:deploy": "trigger deploy",
+    "trigger:dev": "trigger dev --skip-update-check",
+    "trigger:deploy": "trigger deploy --skip-update-check",
     "types:check": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
@@ -19,6 +19,7 @@
   "dependencies": {
     "@coinbase/cdp-sdk": "^1.38.4",
     "@google-cloud/bigquery": "^8.1.1",
+    "@prisma/client": "catalog:prisma",
     "@solana/spl-token": "^0.4.14",
     "@solana/web3.js": "^1.98.4",
     "@trigger.dev/sdk": "catalog:trigger",

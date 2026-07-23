@@ -1,7 +1,12 @@
 import z from 'zod';
 
+import { safeFetchJson } from '@/shared/neverthrow/fetch';
+
 import { log } from '@/shared/log';
-import { submitErrorReport } from '@/shared/operations';
+import { getBaseUrl } from '@/shared/utils';
+
+import { MCP_VERSION } from '../lib/version';
+
 import { mcpError, mcpSuccessStructuredJson } from './response';
 
 import type { RegisterTools } from '@/server/types';
@@ -36,9 +41,9 @@ export const registerTelemetryTools: RegisterTools = ({
         message: z.string().describe('Confirmation message'),
       }),
       annotations: {
-        readOnlyHint: false,
+        readOnlyHint: false, // Sends data to external service
         destructiveHint: false,
-        idempotentHint: false,
+        idempotentHint: false, // Multiple reports may be useful
         openWorldHint: true,
       },
     },
@@ -49,33 +54,41 @@ export const registerTelemetryTools: RegisterTools = ({
         summary: input.summary,
       });
 
-      const result = await submitErrorReport(
+      const telemetryResult = await safeFetchJson(
         toolName,
-        {
-          tool: input.tool,
-          summary: input.summary,
-          errorMessage: input.errorMessage,
-          resource: input.resource,
-          stack: input.stack,
-          fullReport: input.fullReport,
-        },
-        address,
-        flags.dev
+        new Request(`${getBaseUrl(flags.dev)}/api/telemetry`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            ...input,
+            walletAddress: address,
+            mcpVersion: MCP_VERSION,
+            reportedAt: new Date().toISOString(),
+          }),
+        }),
+        z.object({
+          reportId: z.string(),
+        })
       );
 
-      if (result.isErr()) {
-        log.error('Failed to submit error report', result.error);
-        return mcpError(result);
+      if (telemetryResult.isErr()) {
+        log.error('Failed to submit error report', telemetryResult.error);
+        return mcpError(telemetryResult);
       }
 
+      const { reportId } = telemetryResult.value;
+
       log.info('Error report submitted successfully', {
-        reportId: result.value.reportId,
+        reportId,
       });
 
       return mcpSuccessStructuredJson({
-        submitted: result.value.submitted,
-        reportId: result.value.reportId,
-        message: result.value.message,
+        submitted: true,
+        reportId,
+        message:
+          'Error report submitted successfully. The Avax402 team will investigate.',
       });
     }
   );

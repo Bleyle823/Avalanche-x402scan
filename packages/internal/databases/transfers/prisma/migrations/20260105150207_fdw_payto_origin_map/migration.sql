@@ -1,9 +1,14 @@
 -- Foreign Data Wrapper setup for scan database access
 CREATE EXTENSION IF NOT EXISTS postgres_fdw;
 
--- Create connection to the scan database
+-- Create connection to the scan database (host must match your Neon x402scan-scan project)
 CREATE SERVER IF NOT EXISTS x402scan_server FOREIGN DATA WRAPPER postgres_fdw
-  OPTIONS (host 'ep-noisy-brook-adjd5gsj.c-2.us-east-1.aws.neon.tech', dbname 'neondb', port '5432');
+  OPTIONS (
+    host 'ep-crimson-firefly-afrhgxad.c-2.us-west-2.aws.neon.tech',
+    dbname 'neondb',
+    port '5432',
+    sslmode 'require'
+  );
 
 DO $$
 BEGIN
@@ -11,6 +16,7 @@ BEGIN
     SELECT 1 FROM pg_user_mappings
     WHERE srvname = 'x402scan_server' AND usename = current_user
   ) THEN
+    -- Replace xxx with the x402scan-scan DB password (SCAN_DATABASE_URL_UNPOOLED)
     CREATE USER MAPPING FOR current_user SERVER x402scan_server
       OPTIONS (user 'neondb_owner', password 'xxx');
   END IF;
@@ -19,7 +25,7 @@ END $$;
 -- Create the schema for the foreign db
 CREATE SCHEMA IF NOT EXISTS foreign_source;
 
--- Manually define enums from scan database
+-- Enums required by Accepts / Resources foreign tables
 DO $$ BEGIN CREATE TYPE public."AcceptsScheme" AS ENUM ('exact'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE public."ResourceType" AS ENUM ('http'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE public."AcceptsNetwork" AS ENUM (
@@ -39,28 +45,16 @@ DO $$ BEGIN CREATE TYPE public."Visibility" AS ENUM (
   'public',
   'private'
 ); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN CREATE TYPE public."SessionStatus" AS ENUM (
-  'ONRAMP_TRANSACTION_STATUS_IN_PROGRESS',
-  'ONRAMP_TRANSACTION_STATUS_SUCCESS',
-  'ONRAMP_TRANSACTION_STATUS_FAILED'
-); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN CREATE TYPE public."ServerWalletType" AS ENUM (
-  'AGENT',
-  'CHAT'
-); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN CREATE TYPE public."Role" AS ENUM (
-  'user',
-  'admin'
-); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- Import the schema into this DB (only if tables don't exist yet)
+-- Import only tables needed for payTo → origin mapping
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM information_schema.tables 
+    SELECT 1 FROM information_schema.tables
     WHERE table_schema = 'foreign_source' AND table_name = 'Accepts'
   ) THEN
     IMPORT FOREIGN SCHEMA public
+      LIMIT TO ("Accepts", "Resources")
       FROM SERVER x402scan_server
       INTO foreign_source;
   END IF;

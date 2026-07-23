@@ -10,6 +10,7 @@ import { ConnectSVMInjectedWalletForm } from './injected/form/svm';
 import { ConnectEmbeddedWalletEmail } from './embedded/email';
 import { ConnectEmbeddedWalletOAuth } from './embedded/oauth';
 import { useWalletChain } from '../../../_contexts/wallet-chain/hook';
+import { isCdpConfigured } from '@/app/_contexts/cdp';
 import { Chain } from '@/types/chain';
 
 export const ConnectWalletForm = () => {
@@ -24,23 +25,24 @@ export const ConnectWalletForm = () => {
       ) : (
         <ConnectEVMInjectedWalletForm />
       )}
-      {isEmailFlow ? (
-        <ConnectEmbeddedWalletEmail />
-      ) : (
-        <div className="flex flex-col gap-2 w-full">
-          <ConnectEmbeddedWalletOAuth />
-          <Button
-            onClick={() => setIsEmailFlow(true)}
-            className="w-full h-12 md:h-12"
-            variant="outline"
-            type="button"
-          >
-            <Mail className="size-4" />
-            Continue with Email
-          </Button>
-        </div>
-      )}
-      {isEmailFlow && (
+      {isCdpConfigured &&
+        (isEmailFlow ? (
+          <ConnectEmbeddedWalletEmail />
+        ) : (
+          <div className="flex flex-col gap-2 w-full">
+            <ConnectEmbeddedWalletOAuth />
+            <Button
+              onClick={() => setIsEmailFlow(true)}
+              className="w-full h-12 md:h-12"
+              variant="outline"
+              type="button"
+            >
+              <Mail className="size-4" />
+              Continue with Email
+            </Button>
+          </div>
+        ))}
+      {isCdpConfigured && isEmailFlow && (
         <Button
           onClick={() => setIsEmailFlow(false)}
           variant="ghost"

@@ -4,11 +4,13 @@ import {
   Coins,
   Brain,
   ChartCandlestick,
+  Mountain,
 } from 'lucide-react';
 
 import type { RouterInputs } from '@/trpc/client';
 import type { LucideIcon } from 'lucide-react';
 import { ActivityTimeframe } from '@/types/timeframes';
+import { Chain } from '@/types/chain';
 
 interface MarketplaceCarousel {
   sectionProps: {
@@ -21,6 +23,20 @@ interface MarketplaceCarousel {
 }
 
 export const MARKETPLACE_CAROUSELS: MarketplaceCarousel[] = [
+  {
+    sectionProps: {
+      title: 'Avalanche Servers',
+      description: 'Servers that accept x402 payments on Avalanche C-Chain',
+      Icon: Mountain,
+    },
+    input: {
+      timeframe: ActivityTimeframe.OneDay,
+      chain: Chain.AVALANCHE,
+      pagination: {
+        page_size: 20,
+      },
+    },
+  },
   {
     sectionProps: {
       title: 'Most Used',

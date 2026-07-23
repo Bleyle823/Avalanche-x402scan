@@ -11,8 +11,11 @@ import { getChat, updateChat } from '@/services/db/composer/chat';
 import { auth } from '@/auth';
 
 import { messageSchema } from '@/lib/message-schema';
-import { coerceAcceptForV1Schema, normalizedAcceptSchema } from '@/lib/x402';
-import { fetchWithProxy } from '@/lib/x402/proxy-fetch';
+import {
+  coerceAcceptForV1Schema,
+  fetchWithProxy,
+  normalizedAcceptSchema,
+} from '@/lib/x402';
 import { supportedChainSchema } from '@/lib/schemas';
 
 import { SUPPORTED_CHAINS } from '@/types/chain';
@@ -230,7 +233,7 @@ export const POST = async (request: NextRequest) => {
     return NextResponse.json(
       {
         error:
-          'This resource does not accept USDC on any networks supported by x402scan',
+          'This resource does not accept USDC on any networks supported by Avax402',
       },
       { status: 400 }
     );

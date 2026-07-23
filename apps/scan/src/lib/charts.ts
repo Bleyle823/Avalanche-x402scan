@@ -1,13 +1,14 @@
-import { Chain, CHAIN_LABELS, CHAIN_ICONS } from '@/types/chain';
+import { Chain, CHAIN_LABELS, CHAIN_ICONS, SUPPORTED_CHAINS } from '@/types/chain';
 
 const NETWORK_COLORS: Record<Chain, string> = {
+  [Chain.AVALANCHE]: 'hsl(0, 78%, 58%)',
   [Chain.BASE]: 'hsl(221, 83%, 53%)',
   [Chain.SOLANA]: 'hsl(271, 100%, 71%)',
   [Chain.POLYGON]: 'hsl(272, 55%, 50%)',
   [Chain.OPTIMISM]: 'hsl(0, 91%, 71%)',
 };
 
-export const networks = Object.values(Chain).map(chain => ({
+export const networks = SUPPORTED_CHAINS.map(chain => ({
   chain,
   name: CHAIN_LABELS[chain],
   icon: CHAIN_ICONS[chain],

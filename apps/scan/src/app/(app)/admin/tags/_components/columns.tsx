@@ -5,7 +5,7 @@ import { Globe, Hash, Calendar, Tag } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { HeaderCell } from '@/components/ui/data-table/header-cell';
 import { Checkbox } from '@/components/ui/checkbox';
-import { cleanExternalText, formatCompactAgo } from '@/lib/utils';
+import { formatCompactAgo } from '@/lib/utils';
 
 import { ResourcesSortingContext } from '@/app/(app)/_contexts/sorting/resource-tags/context';
 
@@ -65,11 +65,9 @@ export const createColumns = (
       <HeaderCell Icon={Hash} label="Description" className="mx-auto" />
     ),
     cell: ({ row }) => {
-      const description = cleanExternalText(
-        row.original.accepts.find(
-          (accept: { description?: string }) => accept.description
-        )?.description ?? 'N/A'
-      );
+      const description =
+        row.original.accepts.find(accept => accept.description)?.description ??
+        'N/A';
       return (
         <div className="text-center text-xs text-muted-foreground truncate max-w-[200px]">
           {description}
@@ -143,24 +141,19 @@ export const createColumns = (
             </span>
           ) : (
             <>
-              {visibleTags.map(
-                (resourceTag: {
-                  id: string;
-                  tag: { color: string; name: string };
-                }) => (
-                  <span
-                    key={resourceTag.id}
-                    className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border"
-                    style={{
-                      backgroundColor: `${resourceTag.tag.color}20`,
-                      borderColor: resourceTag.tag.color,
-                      color: resourceTag.tag.color,
-                    }}
-                  >
-                    {resourceTag.tag.name}
-                  </span>
-                )
-              )}
+              {visibleTags.map(resourceTag => (
+                <span
+                  key={resourceTag.id}
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border"
+                  style={{
+                    backgroundColor: `${resourceTag.tag.color}20`,
+                    borderColor: resourceTag.tag.color,
+                    color: resourceTag.tag.color,
+                  }}
+                >
+                  {resourceTag.tag.name}
+                </span>
+              ))}
               {hasMore && (
                 <span className="inline-flex items-center px-2 py-0.5 text-xs text-muted-foreground">
                   ...

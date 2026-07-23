@@ -5,6 +5,8 @@ import { useEffect, useState, useCallback } from 'react';
 import { useCdpSolanaStandardWallet } from '@coinbase/cdp-solana-standard-wallet';
 import { useWallets } from '@wallet-standard/react';
 
+import { isCdpConfigured } from '../cdp/config';
+
 import { SolanaWalletContext } from './context';
 import { solanaWalletCookies } from './cookies';
 
@@ -15,9 +17,16 @@ interface Props {
   children: ReactNode;
 }
 
-export function SolanaWalletProvider({ children }: Props) {
-  const { ready, wallet: cdpWallet } = useCdpSolanaStandardWallet();
+interface InnerProps extends Props {
+  cdpReady?: boolean;
+  cdpWallet?: ReturnType<typeof useCdpSolanaStandardWallet>['wallet'];
+}
 
+function SolanaWalletProviderInner({
+  children,
+  cdpReady,
+  cdpWallet,
+}: InnerProps) {
   const wallets = useWallets();
 
   const [connectedWallet, setConnectedWallet] =
@@ -41,21 +50,23 @@ export function SolanaWalletProvider({ children }: Props) {
   }, []);
 
   useEffect(() => {
-    if (ready && cdpWallet) {
-      const wallet = wallets.find(
-        wallet =>
-          wallet.features.includes('cdp:') &&
-          wallet.accounts[0]?.address === cdpWallet.accounts[0]?.address
-      );
-      if (wallet) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setConnectedWallet({
-          account: wallet.accounts[0]!,
-          wallet: wallet,
-        });
-      }
+    if (!cdpReady || !cdpWallet) {
+      return;
     }
-  }, [ready, cdpWallet, wallets]);
+
+    const wallet = wallets.find(
+      wallet =>
+        wallet.features.includes('cdp:') &&
+        wallet.accounts[0]?.address === cdpWallet.accounts[0]?.address
+    );
+    if (wallet) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setConnectedWallet({
+        account: wallet.accounts[0]!,
+        wallet: wallet,
+      });
+    }
+  }, [cdpReady, cdpWallet, wallets]);
 
   useEffect(() => {
     if (connectedWallet) return;
@@ -65,11 +76,9 @@ export function SolanaWalletProvider({ children }: Props) {
       return;
     }
 
-    // Try to find and reconnect to the saved wallet
     const matchingWallet = wallets.find(w => w.name === savedWallet.walletName);
 
     if (matchingWallet && matchingWallet.accounts.length > 0) {
-      // Check if wallet has matching account (some wallets auto-populate accounts)
       const matchingAccount = matchingWallet.accounts.find(
         acc => acc.address === savedWallet.address
       );
@@ -81,7 +90,6 @@ export function SolanaWalletProvider({ children }: Props) {
           wallet: matchingWallet,
         });
       } else if (matchingWallet.accounts.length === 1) {
-        // If there's only one account and it doesn't match, update the cookie with new address
         setConnectedWallet({
           account: matchingWallet.accounts[0]!,
           wallet: matchingWallet,
@@ -106,4 +114,22 @@ export function SolanaWalletProvider({ children }: Props) {
       {children}
     </SolanaWalletContext.Provider>
   );
+}
+
+function SolanaWalletProviderWithCdp({ children }: Props) {
+  const { ready, wallet: cdpWallet } = useCdpSolanaStandardWallet();
+
+  return (
+    <SolanaWalletProviderInner cdpReady={ready} cdpWallet={cdpWallet}>
+      {children}
+    </SolanaWalletProviderInner>
+  );
+}
+
+export function SolanaWalletProvider({ children }: Props) {
+  if (!isCdpConfigured) {
+    return <SolanaWalletProviderInner>{children}</SolanaWalletProviderInner>;
+  }
+
+  return <SolanaWalletProviderWithCdp>{children}</SolanaWalletProviderWithCdp>;
 }

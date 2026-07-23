@@ -1,4 +1,6 @@
 import {
+  avalanche,
+  avalancheFuji,
   base,
   baseSepolia,
   mainnet,
@@ -60,6 +62,18 @@ const CHAIN_CONFIGS: Record<string, ChainConfig> = {
     v1Name: 'polygon',
     usdcAddress: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
   },
+  'eip155:43114': {
+    chain: avalanche,
+    caip2: 'eip155:43114',
+    v1Name: 'avalanche',
+    usdcAddress: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E',
+  },
+  'eip155:43113': {
+    chain: avalancheFuji,
+    caip2: 'eip155:43113',
+    v1Name: 'avalanche-fuji',
+    usdcAddress: '0x5425890298aed601a0db90c1a0a259bafe8ba3',
+  },
 };
 
 const V1_TO_CAIP2: Record<string, string> = {
@@ -70,6 +84,8 @@ const V1_TO_CAIP2: Record<string, string> = {
   optimism: 'eip155:10',
   arbitrum: 'eip155:42161',
   polygon: 'eip155:137',
+  avalanche: 'eip155:43114',
+  'avalanche-fuji': 'eip155:43113',
 };
 
 export const DEFAULT_NETWORK = 'eip155:8453';

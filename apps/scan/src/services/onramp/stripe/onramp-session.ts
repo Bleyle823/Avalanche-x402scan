@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 
 import { z } from 'zod';
 
-import { stripe } from './client';
+import { requireStripe } from './client';
 
 import { env } from '@/env';
 
@@ -34,7 +34,7 @@ export const createOnrampSession = async (
       : (heads.get('x-forwarded-for') ?? undefined);
 
   // eslint-disable-next-line @typescript-eslint/await-thenable
-  const onrampSession = await new OnrampSessionResource(stripe).create({
+  const onrampSession = await new OnrampSessionResource(requireStripe()).create({
     source_currency: 'usd',
     destination_network: 'base',
     destination_currency: 'usdc',
@@ -51,7 +51,7 @@ export const createOnrampSession = async (
 
 export const getStripeOnrampSession = async (id: string) => {
   // eslint-disable-next-line @typescript-eslint/await-thenable
-  const onrampSession = await new OnrampSessionResource(stripe).get(id);
+  const onrampSession = await new OnrampSessionResource(requireStripe()).get(id);
   return stripeOnrampSessionSchema.parse(onrampSession);
 };
 

@@ -1,5 +1,3 @@
-import { useIsInitialized } from '@coinbase/cdp-hooks';
-
 import { ConnectWalletState } from '../1-connect';
 import { LoadingState } from '../2-loading-balance';
 import { AddFundsState } from '../3-add-funds';
@@ -8,6 +6,7 @@ import { PriceConfirmationDialog } from '../price-confirmation-dialog';
 
 import { useSvmX402FetchWithConfirmation } from '@/app/(app)/_hooks/x402/svm-with-confirmation';
 import { useSPLTokenBalance } from '@/app/(app)/_hooks/balance/token/use-svm-token-balance';
+import { useIsInitializedSafe } from '@/app/_contexts/cdp';
 
 import { useSolanaWallet } from '@/app/_contexts/solana/hook';
 
@@ -127,7 +126,7 @@ const FetchContent: React.FC<FetchContentProps> = ({
     },
     isTool,
   });
-  const { isInitialized } = useIsInitialized();
+  const { isInitialized } = useIsInitializedSafe();
 
   // If price increase is detected, show the dialog first to let the user
   // understand the price change before checking balance

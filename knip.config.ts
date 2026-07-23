@@ -10,11 +10,18 @@ const config: KnipConfig = {
         'src/app/**/route.{js,jsx,ts,tsx}',
       ],
       project: ['src/**/*.{ts,tsx}', '*.{ts,tsx,js,mjs}'],
-      ignoreDependencies: ['postcss', 'redis', 'tailwindcss', 'tw-animate-css'],
+      ignoreDependencies: [
+        'postcss',
+        'redis',
+        'tailwindcss',
+        'tw-animate-css',
+        '@mdx-js/loader',
+        '@mdx-js/react',
+      ],
       ignore: [
         'src/scripts/**',
         'src/components/ui/charts/chart/**',
-        'src/app/(app)/(home)/_components/v2-announcement-banner.tsx',
+        'src/lib/telemetry/signoz-logs.ts',
       ],
     },
     'apps/proxy': {},
@@ -60,7 +67,10 @@ const config: KnipConfig = {
     },
     'examples/servers/express': {},
     'examples/servers/hono': {},
-    'packages/external/mcp': {},
+    'packages/external/mcp': {
+      ignoreDependencies: ['@anthropic-ai/claude-agent-sdk', 'promptfoo'],
+      ignore: ['evals/**'],
+    },
   },
   ignore: [
     '**/*.test.{ts,tsx,js,jsx}',

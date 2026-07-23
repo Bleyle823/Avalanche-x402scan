@@ -11,7 +11,7 @@ export const mogamiFacilitator = {
   id: 'mogami',
   metadata: {
     name: 'Mogami',
-    image: 'https://x402scan.com/mogami.png',
+    image: '/mogami.png',
     docsUrl: 'https://mogami.tech/',
     color: '#3A9E75',
   },

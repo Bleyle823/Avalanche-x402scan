@@ -7,10 +7,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Address, Addresses } from '@/components/ui/address';
 
 import { Favicon } from '@/app/(app)/_components/favicon';
-import { cleanExternalText } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 
 import type { ResourceOrigin } from '@x402scan/scan-db/types';
 import type { MixedAddress } from '@/types/address';
@@ -88,9 +89,7 @@ export const Origins: React.FC<Props> = ({
               <ul className="list-disc list-inside">
                 {origins.slice(1).map(origin => (
                   <li key={origin.id}>
-                    {origin.title
-                      ? cleanExternalText(origin.title)
-                      : new URL(origin.origin).hostname}
+                    {origin.title ?? new URL(origin.origin).hostname}
                   </li>
                 ))}
               </ul>
@@ -122,9 +121,14 @@ export const Origin: React.FC<OriginProps> = ({
 }) => {
   return (
     <OriginsContainer
-      Icon={({ className }) => (
-        <Favicon url={origin.favicon} className={className} />
-      )}
+      Icon={({ className }) =>
+        origin.favicon ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={origin.favicon} alt="Favicon" className={className} />
+        ) : (
+          <Globe className={className} />
+        )
+      }
       title={new URL(origin.origin).hostname}
       address={
         <Addresses
@@ -134,6 +138,18 @@ export const Origin: React.FC<OriginProps> = ({
           disableCopy={disableCopy}
         />
       }
+    />
+  );
+};
+
+export const OriginsSkeleton = () => {
+  return (
+    <OriginsContainer
+      Icon={({ className }) => (
+        <Skeleton className={cn('rounded-full', className)} />
+      )}
+      title={<Skeleton className="h-[14px] w-32 my-[3px]" />}
+      address={<Skeleton className="h-3 w-20 my-[2px]" />}
     />
   );
 };

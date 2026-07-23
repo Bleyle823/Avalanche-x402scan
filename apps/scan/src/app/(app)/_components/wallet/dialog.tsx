@@ -2,7 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 
-import { useCurrentUser } from '@coinbase/cdp-hooks';
+import { useCurrentUserSafe } from '@/app/_contexts/cdp';
 
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 
@@ -36,7 +36,7 @@ export const WalletDialog: React.FC<Props> = ({
 
   const connectedWallets = useConnectedWallets();
 
-  const { currentUser } = useCurrentUser();
+  const { currentUser } = useCurrentUserSafe();
 
   const initialChainParam = parseChain(searchParams.get('chain'));
 

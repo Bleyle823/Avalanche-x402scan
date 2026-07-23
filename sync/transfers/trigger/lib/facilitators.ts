@@ -9,6 +9,7 @@ import type { Facilitator, FacilitatorConfig } from '../types';
 import { Network } from '../types';
 
 const chainMap: Record<FacilitatorsNetwork, Network> = {
+  [FacilitatorsNetwork.AVALANCHE]: Network.AVALANCHE,
   [FacilitatorsNetwork.BASE]: Network.BASE,
   [FacilitatorsNetwork.POLYGON]: Network.POLYGON,
   [FacilitatorsNetwork.SOLANA]: Network.SOLANA,
@@ -21,7 +22,7 @@ function convertAddressConfig(
     address: facilitatorAddress.address,
     token,
     syncStartDate: facilitatorAddress.dateOfFirstTransaction,
-    enabled: true,
+    enabled: facilitatorAddress.syncEnabled ?? true,
   }));
 }
 
@@ -67,3 +68,4 @@ export function FACILITATORS_BY_CHAIN(network: Network): Facilitator[] {
 export const BASE_FACILITATORS = FACILITATORS_BY_CHAIN(Network.BASE);
 export const POLYGON_FACILITATORS = FACILITATORS_BY_CHAIN(Network.POLYGON);
 export const SOLANA_FACILITATORS = FACILITATORS_BY_CHAIN(Network.SOLANA);
+export const AVALANCHE_FACILITATORS = FACILITATORS_BY_CHAIN(Network.AVALANCHE);

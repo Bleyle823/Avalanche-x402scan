@@ -20,7 +20,7 @@ import {
   setNestedValue,
 } from './lib';
 
-import { DIST_TAG } from '@/shared/version';
+import { DIST_TAG } from '@/server/lib/version';
 
 import { wait } from '@/cli/lib/wait';
 
@@ -108,7 +108,7 @@ export const addServer = async (client: Clients, globalFlags: GlobalFlags) => {
       clackLog.error(
         chalk.bold.red(`Error reading config: ${parseResult.error.message}`)
       );
-      outro(chalk.bold.red(`Error adding x402scan MCP to ${name}`));
+      outro(chalk.bold.red(`Error adding Avax402 MCP to ${name}`));
       process.exit(1);
     }
 
@@ -136,7 +136,7 @@ export const addServer = async (client: Clients, globalFlags: GlobalFlags) => {
         `Invalid ${clientFileTarget.configKey} structure in config`
       )
     );
-    outro(chalk.bold.red(`Error adding x402scan MCP to ${name}`));
+    outro(chalk.bold.red(`Error adding Avax402 MCP to ${name}`));
     process.exit(1);
   }
 
@@ -239,11 +239,11 @@ export const addServer = async (client: Clients, globalFlags: GlobalFlags) => {
     clackLog.error(
       chalk.bold.red(`Error writing config: ${writeResult.error.message}`)
     );
-    outro(chalk.bold.red(`Error adding x402scan MCP to ${name}`));
+    outro(chalk.bold.red(`Error adding Avax402 MCP to ${name}`));
     process.exit(1);
   }
 
-  clackLog.success(chalk.bold.green(`Added x402scan MCP to ${name}`));
+  clackLog.success(chalk.bold.green(`Added Avax402 MCP to ${name}`));
 };
 
 const formatDiffByFormat = (obj: object, format: FileFormat) => {

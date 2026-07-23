@@ -24,7 +24,9 @@ export const mcpErrorJson = (error: JsonObject): CallToolResult => {
   return safeStringifyJson('mcp-error-json', error).match(
     success => buildMcpError([{ type: 'text' as const, text: success }]),
     error =>
-      buildMcpError([{ type: 'text' as const, text: JSON.stringify(error) }])
+      buildMcpError([
+        { type: 'text' as const, text: JSON.stringify(error, null, 2) },
+      ])
   );
 };
 
@@ -45,7 +47,7 @@ export const mcpError = async (
           response
         );
         return buildMcpError([
-          { type: 'text' as const, text: JSON.stringify(rest) },
+          { type: 'text' as const, text: JSON.stringify(rest, null, 2) },
           ...parseResponseResult.match(
             success => [parsedResponseToToolContentPart(success)],
             () => []

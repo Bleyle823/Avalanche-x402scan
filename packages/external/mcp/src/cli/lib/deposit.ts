@@ -33,7 +33,7 @@ export const promptDeposit = async (
             {
               label: 'Guided - Recommended',
               value: 'guided',
-              hint: 'Online portal in x402scan',
+              hint: 'Online portal in Avax402',
             },
             {
               label: 'Manual',

@@ -1,12 +1,12 @@
 /**
- * Tests for SIWX integration in x402scan-mcp
+ * Tests for SIWX integration in Avax402 MCP
  *
  * Only tests our integration logic, not the vendored SIWX library.
  * Vendored library tests are in src/vendor/sign-in-with-x/siwx.test.ts
  */
 
 import { describe, it, expect } from 'vitest';
-import { SOLANA_MAINNET, SOLANA_DEVNET } from '@x402/extensions/sign-in-with-x';
+import { SOLANA_MAINNET, SOLANA_DEVNET } from '@x402scan/siwx';
 
 describe('authed_call Solana Detection', () => {
   /**

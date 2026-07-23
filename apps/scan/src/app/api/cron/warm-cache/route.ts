@@ -1,26 +1,22 @@
 import { NextResponse } from 'next/server';
 import { createCaller } from '@/trpc/routers';
 import { createTRPCContext } from '@/trpc/trpc';
-import { defaultBuyersSorting } from '@/app/(app)/_contexts/sorting/buyers/default';
 import { defaultSellersSorting } from '@/app/(app)/_contexts/sorting/sellers/default';
 import { defaultTransfersSorting } from '@/app/(app)/_contexts/sorting/transfers/default';
 import { ActivityTimeframe } from '@/types/timeframes';
 import { facilitatorAddresses } from '@/lib/facilitators';
 import { CACHE_DURATION_MINUTES } from '@/lib/cache-constants';
-import { TRANSACTIONS_PAGE_SIZE } from '@/app/(app)/(home)/transactions/constants';
 import { Chain } from '@/types/chain';
 
 import type { NextRequest } from 'next/server';
 import { checkCronSecret } from '@/lib/cron';
 import { env } from '@/env';
 
-export const maxDuration = 300;
-
 /**
  * Maximum number of concurrent cache warming requests
  * Helps prevent database connection pool exhaustion
  */
-const MAX_CONCURRENT_REQUESTS = 20;
+const MAX_CONCURRENT_REQUESTS = 10;
 
 /**
  * Maximum number of retries per task
@@ -88,7 +84,7 @@ function getHomePageTasks(
   timeframe: ActivityTimeframe,
   chain?: Chain
 ): (() => Promise<unknown>)[] {
-  const transactionsLimit = TRANSACTIONS_PAGE_SIZE;
+  const transactionsLimit = 15;
 
   return [
     // Overall Stats - current period
@@ -106,7 +102,7 @@ function getHomePageTasks(
         chain,
       }),
 
-    // Top Servers (Bazaar) - list (used by /all)
+    // Top Servers (Bazaar) - list
     () =>
       api.public.sellers.bazaar.list({
         pagination: {
@@ -117,25 +113,9 @@ function getHomePageTasks(
         chain,
       }),
 
-    // Discover page variant — bazaar.featured resolves the AgentCash catalog
-    // origin set server-side, so the cache key omits the 305-element URL list.
-    // Warms both getDiscoverOrigins() (its own Redis cache) and the
-    // bazaar.list cache for the resulting input shape.
-    () =>
-      api.public.sellers.bazaar.featured({
-        pagination: {
-          page_size: 400,
-        },
-        timeframe,
-        sorting: defaultSellersSorting,
-        chain,
-      }),
-
     // Top Servers (Bazaar) - overall stats
-    // Uses origin-based MV (pre-joined), not stats.bazaar.overall which
-    // passes 1000+ addresses into the cache key and blows the Redis key limit.
     () =>
-      api.public.sellers.bazaar.stats.overall({
+      api.public.stats.bazaar.overall({
         timeframe,
         chain,
       }),
@@ -159,43 +139,6 @@ function getHomePageTasks(
         },
         timeframe,
         sorting: defaultSellersSorting,
-        chain,
-      }),
-  ];
-}
-
-/**
- * Get cache warming tasks for Buyers
- */
-function getBuyersPageTasks(
-  api: ReturnType<typeof createCaller>,
-  timeframe: ActivityTimeframe,
-  chain?: Chain
-): (() => Promise<unknown>)[] {
-  return [
-    // All Buyers list
-    () =>
-      api.public.buyers.all.list({
-        pagination: {
-          page_size: 100,
-        },
-        timeframe,
-        sorting: defaultBuyersSorting,
-        chain,
-      }),
-
-    // Buyer overall stats
-    () =>
-      api.public.buyers.all.stats.overall({
-        timeframe,
-        chain,
-      }),
-
-    // Buyer bucketed stats
-    () =>
-      api.public.buyers.all.stats.bucketed({
-        timeframe,
-        numBuckets: 48,
         chain,
       }),
   ];
@@ -330,16 +273,10 @@ function getResourcesPageTasks(
 /**
  * Page types that can be warmed
  */
-type WarmablePage =
-  | 'home'
-  | 'buyers'
-  | 'networks'
-  | 'facilitators'
-  | 'resources';
+type WarmablePage = 'home' | 'networks' | 'facilitators' | 'resources';
 
 const ALL_PAGES: WarmablePage[] = [
   'home',
-  'buyers',
   'networks',
   'facilitators',
   'resources',
@@ -353,6 +290,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const startTime = Date.now();
+    const timeframesWarmed: Record<string, number> = {};
 
     // Create cache warming API with authenticated headers
     const warmingHeaders = new Headers();
@@ -385,39 +323,42 @@ export async function GET(request: NextRequest) {
         ? 'all'
         : chainParam === (Chain.BASE as string)
           ? Chain.BASE
-          : chainParam === (Chain.SOLANA as string)
-            ? Chain.SOLANA
-            : undefined
+          : chainParam === (Chain.AVALANCHE as string)
+            ? Chain.AVALANCHE
+            : chainParam === (Chain.SOLANA as string)
+              ? Chain.SOLANA
+              : undefined
       : undefined;
 
     console.log(
       `[Cache Warming] Starting cache warm for ${timeframesToWarm.length} timeframe${timeframesToWarm.length === 1 ? '' : 's'} and ${pagesToWarm.length} page${pagesToWarm.length === 1 ? '' : 's'}: ${pagesToWarm.join(', ')}`
     );
 
-    const allTasks: (() => Promise<unknown>)[] = [];
-
+    // Warm each timeframe serially to avoid overwhelming the database
     for (const timeframe of timeframesToWarm) {
+      const timeframeStartTime = Date.now();
+
+      const timeframeName =
+        timeframe === ActivityTimeframe.OneDay ? '1 Day' : `${timeframe} Days`;
+
+      console.log(`[Cache Warming] Warming timeframe: ${timeframeName}`);
+
+      // Collect all tasks from selected pages
+      const allTasks: (() => Promise<unknown>)[] = [];
+
       if (pagesToWarm.includes('home')) {
+        // Home page with chain filtering
         if (!chainFilter || chainFilter === 'all') {
-          allTasks.push(...getHomePageTasks(api, timeframe));
+          allTasks.push(...getHomePageTasks(api, timeframe)); // All chains (undefined)
         }
         if (!chainFilter || chainFilter === Chain.BASE) {
           allTasks.push(...getHomePageTasks(api, timeframe, Chain.BASE));
         }
+        if (!chainFilter || chainFilter === Chain.AVALANCHE) {
+          allTasks.push(...getHomePageTasks(api, timeframe, Chain.AVALANCHE));
+        }
         if (!chainFilter || chainFilter === Chain.SOLANA) {
           allTasks.push(...getHomePageTasks(api, timeframe, Chain.SOLANA));
-        }
-      }
-
-      if (pagesToWarm.includes('buyers')) {
-        if (!chainFilter || chainFilter === 'all') {
-          allTasks.push(...getBuyersPageTasks(api, timeframe));
-        }
-        if (!chainFilter || chainFilter === Chain.BASE) {
-          allTasks.push(...getBuyersPageTasks(api, timeframe, Chain.BASE));
-        }
-        if (!chainFilter || chainFilter === Chain.SOLANA) {
-          allTasks.push(...getBuyersPageTasks(api, timeframe, Chain.SOLANA));
         }
       }
 
@@ -432,27 +373,31 @@ export async function GET(request: NextRequest) {
       if (pagesToWarm.includes('resources')) {
         allTasks.push(...getResourcesPageTasks(api, timeframe));
       }
+
+      // Run all tasks with controlled concurrency
+      await limitConcurrency(allTasks, MAX_CONCURRENT_REQUESTS);
+
+      const timeframeElapsed = Date.now() - timeframeStartTime;
+      timeframesWarmed[timeframeName] = timeframeElapsed;
+      console.log(
+        `[Cache Warming] Completed ${timeframeName} in ${timeframeElapsed}ms`
+      );
     }
-
-    console.log(
-      `[Cache Warming] Collected ${allTasks.length} tasks across all timeframes`
-    );
-
-    await limitConcurrency(allTasks, MAX_CONCURRENT_REQUESTS);
 
     const totalElapsed = Date.now() - startTime;
     const totalElapsedMinutes = totalElapsed / 1000 / 60;
 
     console.log(
-      `[Cache Warming] Completed ${allTasks.length} tasks in ${totalElapsed}ms (${totalElapsedMinutes.toFixed(2)} minutes)`
+      `[Cache Warming] Completed all timeframes in ${totalElapsed}ms (${totalElapsedMinutes.toFixed(2)} minutes)`
     );
 
+    // Warn if cache warming took longer than the cache duration
     const cacheDurationMs = CACHE_DURATION_MINUTES * 60 * 1000;
     if (totalElapsed > cacheDurationMs) {
       console.warn(
         `[Cache Warming] WARNING: Cache warming took ${totalElapsedMinutes.toFixed(2)} minutes, ` +
           `which exceeds CACHE_DURATION_MINUTES (${CACHE_DURATION_MINUTES} minutes). ` +
-          `This may cause cache misses between warming cycles.`
+          `This may cause cache misses between warming cycles. Consider optimizing queries or increasing the interval.`
       );
     }
 
@@ -460,11 +405,11 @@ export async function GET(request: NextRequest) {
       success: true,
       timestamp: new Date().toISOString(),
       message: 'Cache warmed successfully',
-      tasksCompleted: allTasks.length,
-      timeframesWarmed: timeframesToWarm.length,
+      timeframesWarmed: Object.keys(timeframesWarmed).length,
       timings: {
         total: totalElapsed,
         totalMinutes: totalElapsedMinutes,
+        byTimeframe: timeframesWarmed,
       },
       warning:
         totalElapsed > cacheDurationMs

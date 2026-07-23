@@ -6,6 +6,8 @@ import { Body, Heading } from '@/app/_components/layout/page-utils';
 
 import { NetworksChart, LoadingNetworksChart } from './_components/chart';
 import { NetworksTable, LoadingNetworksTable } from './_components/networks';
+import { AvalancheSyncStatus } from './_components/avalanche-sync-status';
+import { AvalancheUsdcCallout } from '@/app/(app)/_components/avalanche/usdc-callout';
 
 import { RangeSelector } from '@/app/(app)/_contexts/time-range/component';
 import { TimeRangeProvider } from '@/app/(app)/_contexts/time-range/provider';
@@ -14,21 +16,22 @@ import { defaultNetworksSorting } from '@/app/(app)/_contexts/sorting/networks/d
 
 import { api, HydrateClient } from '@/trpc/server';
 
-import { getChainForPage } from '@/app/(app)/_lib/chain/page';
-
+import { Chain } from '@/types/chain';
 import { ActivityTimeframe } from '@/types/timeframes';
 
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Networks',
-  description: 'Top networks processing x402 transactions',
+  title: 'Avalanche Network',
+  description: 'Avalanche C-Chain x402 network activity and statistics',
 };
 
 export default async function NetworksPage({
   searchParams,
 }: PageProps<'/networks'>) {
-  const chain = await getChainForPage(await searchParams);
+  void (await searchParams);
+
+  const chain = Chain.AVALANCHE;
 
   void api.networks.bucketedStatistics.prefetch({
     numBuckets: 48,
@@ -50,12 +53,14 @@ export default async function NetworksPage({
       <TimeRangeProvider initialTimeframe={ActivityTimeframe.OneDay}>
         <NetworksSortingProvider initialSorting={defaultNetworksSorting}>
           <Heading
-            title="Networks"
-            description="Top networks processing x402 transactions"
+            title="Avalanche Network"
+            description="x402 activity on Avalanche C-Chain (native USDC settlements)"
             actions={<RangeSelector />}
           />
           <Body>
-            <Card className="overflow-hidden">
+            <AvalancheSyncStatus />
+            <AvalancheUsdcCallout />
+            <Card className="overflow-hidden border-border/70 shadow-sm">
               <Suspense fallback={<LoadingNetworksChart />}>
                 <NetworksChart />
               </Suspense>

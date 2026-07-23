@@ -11,7 +11,7 @@ export const openx402Facilitator = {
   id: 'openx402',
   metadata: {
     name: 'OpenX402',
-    image: 'https://x402scan.com/openx402.png',
+    image: '/openx402.png',
     docsUrl: 'https://open.x402.host',
     color: '#E8EFFE',
   },

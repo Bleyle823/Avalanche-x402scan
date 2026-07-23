@@ -1,23 +1,28 @@
 import { createEnv } from '@t3-oss/env-nextjs';
 import { z } from 'zod';
 
+const isDev = process.env.NODE_ENV !== 'production';
+
+/** Required in production; optional locally so explorer UI can boot without CDP/Stripe. */
+const requiredInProd = () =>
+  isDev ? z.string().optional() : z.string().min(1);
+
 export const env = createEnv({
   server: {
     SCAN_DATABASE_URL: z.url(),
     SCAN_DATABASE_URL_UNPOOLED: z.url(),
-    CDP_API_KEY_NAME: z.string(),
-    CDP_API_KEY_ID: z.string(),
-    CDP_API_KEY_SECRET: z.string(),
-    CDP_WALLET_SECRET: z.string(),
+    CDP_API_KEY_NAME: requiredInProd(),
+    CDP_API_KEY_ID: requiredInProd(),
+    CDP_API_KEY_SECRET: requiredInProd(),
+    CDP_WALLET_SECRET: requiredInProd(),
     HIDE_TRPC_LOGS: z.coerce.boolean().optional(),
     GITHUB_TOKEN: z.string().optional(),
-    CRON_SECRET:
-      process.env.NEXT_PUBLIC_NODE_ENV === 'development'
-        ? z.string().optional()
-        : z.string(),
+    CRON_SECRET: isDev ? z.string().optional() : z.string().min(1),
     FREEPIK_API_KEY: z.string().optional(),
     BLOB_READ_WRITE_TOKEN: z.string().optional(),
-    FREE_TIER_WALLET_NAME: z.string(),
+    FREE_TIER_WALLET_NAME: isDev
+      ? z.string().optional().default('avax402-dev')
+      : z.string().min(1),
     INVITE_WALLET_NAME: z.string().optional(),
     TRANSFERS_DB_URL: z.url(),
     TRANSFERS_DB_URL_REPLICA_1: z.url().optional(),
@@ -39,17 +44,8 @@ export const env = createEnv({
     PARTNERS_CLICKHOUSE_DATABASE: z.string().optional(),
     JINA_API_KEY: z.string().optional(),
     RESOURCE_SEARCH_API_KEY: z.string().optional(),
-    STRIPE_SECRET_KEY: z.string(),
-    DISCORD_NOTIFICATIONS_WEBHOOK_URL: z.url().optional(),
-    DISCORD_MERCHANT_RESEARCH_WEBHOOK_URL: z.url().optional(),
+    STRIPE_SECRET_KEY: requiredInProd(),
     DISCORD_TELEMETRY_WEBHOOK_URL: z.string().optional(),
-    X402_PAYEE_ADDRESS: z.string().optional(),
-    AGENTCASH_URL: z.string().optional(),
-    AGENTCASH_INTERNAL_API_KEY: z.string().optional(),
-    // Bearer token for AgentCash's external search API
-    // (/api/external/search/*). Format: "<client_id>.<secret>" — paired
-    // server-side with SEARCH_EXTERNAL_API_KEYS=<client_id>:<sha256(secret)>.
-    AGENTCASH_SEARCH_API_KEY: z.string().optional(),
   },
   client: {
     NEXT_PUBLIC_APP_URL: z
@@ -71,12 +67,17 @@ export const env = createEnv({
     NEXT_PUBLIC_POSTHOG_KEY: z.string().optional(),
     NEXT_PUBLIC_POSTHOG_HOST: z.string().optional(),
     NEXT_PUBLIC_ENABLE_COMPOSER: z.string().optional().default('true'),
-    NEXT_PUBLIC_SOLANA_RPC_URL: z.url(),
+    NEXT_PUBLIC_SOLANA_RPC_URL: z
+      .url()
+      .default('https://api.mainnet-beta.solana.com'),
     NEXT_PUBLIC_BASE_RPC_URL: z.url().optional(),
+    NEXT_PUBLIC_AVALANCHE_RPC_URL: z.url().optional(),
     NEXT_PUBLIC_VERCEL_ENV: z
       .enum(['development', 'preview', 'production'])
       .optional(),
-    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z.string(),
+    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: isDev
+      ? z.string().optional().default('pk_test_placeholder')
+      : z.string().min(1),
   },
   experimental__runtimeEnv: {
     NEXT_PUBLIC_APP_URL:
@@ -95,6 +96,7 @@ export const env = createEnv({
     NEXT_PUBLIC_ENABLE_COMPOSER: process.env.NEXT_PUBLIC_ENABLE_COMPOSER,
     NEXT_PUBLIC_SOLANA_RPC_URL: process.env.NEXT_PUBLIC_SOLANA_RPC_URL,
     NEXT_PUBLIC_BASE_RPC_URL: process.env.NEXT_PUBLIC_BASE_RPC_URL,
+    NEXT_PUBLIC_AVALANCHE_RPC_URL: process.env.NEXT_PUBLIC_AVALANCHE_RPC_URL,
     NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV,
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:
       process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,

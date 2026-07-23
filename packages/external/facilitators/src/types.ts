@@ -28,6 +28,8 @@ export interface FacilitatorAddress {
   address: string;
   tokens: Token[];
   dateOfFirstTransaction: Date;
+  /** When false, transfer sync skips this address (e.g. placeholders). Defaults to true. */
+  syncEnabled?: boolean;
 }
 
 export interface Token {
@@ -37,6 +39,7 @@ export interface Token {
 }
 
 export enum Network {
+  AVALANCHE = 'avalanche',
   BASE = 'base',
   POLYGON = 'polygon',
   SOLANA = 'solana',

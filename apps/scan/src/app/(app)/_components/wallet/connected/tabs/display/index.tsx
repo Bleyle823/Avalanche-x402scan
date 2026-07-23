@@ -2,11 +2,6 @@
 
 import { Loader2 } from 'lucide-react';
 
-import {
-  useCurrentUser,
-  useIsInitialized,
-  useSignOut,
-} from '@coinbase/cdp-hooks';
 import { signOut, useSession } from 'next-auth/react';
 
 import { useConnections } from 'wagmi';
@@ -20,6 +15,11 @@ import { AuthenticationMethod, ItemContainer } from './item';
 import { Balance } from './balance';
 
 import { useSolanaWallet } from '@/app/_contexts/solana/hook';
+import {
+  useCurrentUserSafe,
+  useIsInitializedSafe,
+  useSignOutSafe,
+} from '@/app/_contexts/cdp';
 
 import type { User } from '@coinbase/cdp-hooks';
 
@@ -31,9 +31,9 @@ interface Props {
 export const WalletContent: React.FC<Props> = ({ user, address }) => {
   const { data: session, status } = useSession();
 
-  const { isInitialized } = useIsInitialized();
-  const { currentUser } = useCurrentUser();
-  const { signOut: signOutWallet } = useSignOut();
+  const { isInitialized } = useIsInitializedSafe();
+  const { currentUser } = useCurrentUserSafe();
+  const { signOut: signOutWallet } = useSignOutSafe();
   const { disconnect } = useSolanaWallet();
 
   const connections = useConnections();

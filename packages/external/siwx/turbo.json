@@ -1,0 +1,10 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "description": "Build Sign-In With X package for distribution",
+      "outputs": ["dist/**"]
+    }
+  }
+}

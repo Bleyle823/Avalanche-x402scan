@@ -24,6 +24,9 @@ export default function EcosystemPage() {
             <TabsTrigger value="all" variant="underline">
               All
             </TabsTrigger>
+            <TabsTrigger value="avalanche" variant="underline">
+              Avalanche
+            </TabsTrigger>
             {ecosystemCategories.map(category => (
               <TabsTrigger key={category} value={category} variant="underline">
                 {category}
@@ -32,6 +35,14 @@ export default function EcosystemPage() {
           </TabsList>
           <TabsContent value="all">
             <EcosystemList items={EcosystemItems} showBadge />
+          </TabsContent>
+          <TabsContent value="avalanche">
+            <EcosystemList
+              items={EcosystemItems.filter(
+                item => item.chains?.includes('avalanche')
+              )}
+              showBadge
+            />
           </TabsContent>
           {ecosystemCategories.map(category => (
             <TabsContent key={category} value={category}>

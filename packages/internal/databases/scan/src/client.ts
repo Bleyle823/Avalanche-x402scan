@@ -14,15 +14,11 @@ const globalForPrisma = global as unknown as {
 
 const scanDbAdapter =
   globalForPrisma.scanDbAdapter ||
-  new PrismaNeon({ connectionString: process.env.SCAN_DATABASE_URL! });
+  new PrismaNeon({ connectionString: `${process.env.SCAN_DATABASE_URL}` });
 if (process.env.NODE_ENV !== 'production')
   globalForPrisma.scanDbAdapter = scanDbAdapter;
 
 export const scanDb =
-  globalForPrisma.scanDb ||
-  new PrismaClient({
-    adapter: scanDbAdapter,
-    omit: { resourceOrigin: { email: true } },
-  });
+  globalForPrisma.scanDb || new PrismaClient({ adapter: scanDbAdapter });
 
 if (process.env.NODE_ENV !== 'production') globalForPrisma.scanDb = scanDb;

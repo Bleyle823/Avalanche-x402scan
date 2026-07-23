@@ -38,7 +38,6 @@ export function createDummyResourceOrigin(params: {
     title: params.title ?? null,
     description: params.description ?? null,
     favicon: params.favicon ?? null,
-    email: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ogImages: params.ogImages,

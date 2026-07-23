@@ -13,10 +13,6 @@
       "schedule": "*/15 * * * *"
     },
     {
-      "path": "/api/cron/warm-cache?pages=buyers",
-      "schedule": "*/15 * * * *"
-    },
-    {
       "path": "/api/cron/warm-cache?pages=networks",
       "schedule": "*/15 * * * *"
     },
@@ -27,6 +23,14 @@
     {
       "path": "/api/cron/warm-cache?pages=resources",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/resources/ping",
+      "schedule": "*/1 * * * *"
+    },
+    {
+      "path": "/api/resources/sync",
+      "schedule": "*/1 * * * *"
     },
     {
       "path": "/api/resources/label",

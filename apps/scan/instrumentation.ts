@@ -47,18 +47,20 @@ export async function register() {
       }
     }
 
-    if (process.env.LMNR_PROJECT_API_KEY) {
+    // Laminar is optional — skip when no project API key (local/dev without secrets)
+    const lmnrProjectApiKey = process.env.LMNR_PROJECT_API_KEY?.trim();
+    if (lmnrProjectApiKey) {
       const { Laminar } = await import('@lmnr-ai/lmnr');
 
       Laminar.initialize({
-        projectApiKey: process.env.LMNR_PROJECT_API_KEY,
+        projectApiKey: lmnrProjectApiKey,
       });
     }
   }
 }
 
 function getServiceName(): string {
-  let serviceName = process.env.OTEL_SERVICE_NAME ?? 'x402scan-scan-api';
+  let serviceName = process.env.OTEL_SERVICE_NAME ?? 'avax402-scan-api';
 
   if (
     process.env.NODE_ENV === 'production' ||

@@ -2,22 +2,19 @@
 
 import {
   AlertCircle,
-  Check,
+  CheckCircle,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Globe,
-  KeyRound,
   Loader2,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  X,
   XCircle,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useState } from 'react';
 
+import { Accordion } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -26,29 +23,21 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { isOpenApiDeclaredFree } from '@/lib/discovery/catalog-auth';
-import { cleanExternalText, cn } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 
-import { DiscoveryActions } from './discovery-actions';
 import { Favicon } from '@/app/(app)/_components/favicon';
-import { ResourceCard } from '@/app/(app)/_components/resources/resource-card';
+import { ResourceExecutor } from '@/app/(app)/_components/resources/executor';
 import {
   createDummyOgImage,
   createDummyResourceOrigin,
   createDummyResources,
 } from '@/app/(app)/developer/_components/dummy';
 
-import { parseX402Response } from '@/lib/x402';
+import { getOutputSchema } from '@/lib/x402';
 import type {
   FailedResource as FailedResourceType,
   TestedResource as TestedResourceType,
 } from '@/types/batch-test';
-import type {
-  AuthMode,
-  DiscoveredResource,
-  DiscoverySource,
-} from '@/types/discovery';
-import { resourceKey } from '@/lib/resource-key';
 import type { Methods } from '@/types/x402';
 import type { OgImage, ResourceOrigin } from '@x402scan/scan-db/types';
 
@@ -56,58 +45,6 @@ import { api } from '@/trpc/client';
 
 type TestedResource = TestedResourceType;
 type FailedResource = FailedResourceType;
-
-function isValidJson(str: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(str);
-    return (
-      typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Inline hint shown below errors — links to spec + copy-prompt for agent */
-export function DiscoveryFixHint({
-  className,
-  failedResources,
-  warnings,
-  noDiscovery,
-  missingSchemaResources,
-  missingContactEmail,
-}: {
-  className?: string;
-  failedResources?: { url: string; error: string; status?: number }[];
-  warnings?: { url: string; error: string; status?: number }[];
-  noDiscovery?: boolean;
-  missingSchemaResources?: string[];
-  missingContactEmail?: boolean;
-}) {
-  const label = noDiscovery
-    ? 'Have your agent create an OpenAPI spec for your resource'
-    : 'Have your agent fix the issues with a prompt';
-
-  return (
-    <p className={cn('text-sm text-foreground', className)}>
-      <DiscoveryActions
-        label={label}
-        failedResources={failedResources}
-        warnings={warnings}
-        missingSchemaResources={missingSchemaResources}
-        missingContactEmail={missingContactEmail}
-        noDiscovery={noDiscovery}
-      />{' '}
-      or{' '}
-      <Link
-        href="/discovery/spec"
-        className="underline underline-offset-2 hover:text-foreground transition-colors"
-      >
-        read the discovery spec
-      </Link>
-    </p>
-  );
-}
 
 export interface OriginPreview {
   title: string | null;
@@ -126,44 +63,25 @@ export interface DiscoveryPanelProps {
   isLoading: boolean;
   /** Whether discovery document was found */
   found: boolean;
-  /** Discovery source from discovery runtime */
-  source?: DiscoverySource;
-  /** List of discovered resources */
-  resources: DiscoveredResource[];
+  /** Discovery source: 'dns' or 'well-known' */
+  source?: 'dns' | 'well-known';
+  /** List of discovered resource URLs */
+  resources: string[];
   /** Total count of resources */
   resourceCount: number;
   /** Error message when discovery failed */
   discoveryError?: string;
   /** Map of URL to invalid status for displaying badges */
   invalidResourcesMap?: Record<string, { invalid: boolean; reason?: string }>;
-  /** Map of URL to auth mode from discovery (e.g. 'siwx' for identity-gated). */
-  authModeMap?: Record<string, AuthMode>;
   /** Whether bulk registration is in progress */
   isRegisteringAll: boolean;
   /** Bulk registration result */
   bulkResult?: {
     success: boolean;
     registered: number;
-    siwx?: number;
-    publicCount?: number;
-    apiKeyCount?: number;
     total: number;
     failed: number;
-    skipped?: number;
-    deprecated?: number;
     failedDetails?: { url: string; error: string; status?: number }[];
-    siwxDetails?: { url: string }[];
-    publicDetails?: { url: string }[];
-    apiKeyDetails?: { url: string }[];
-    skippedDetails?: {
-      url: string;
-      error: string;
-      status?: number;
-    }[];
-    warningDetails?: {
-      url: string;
-      warnings: { code: string; severity: string; message: string }[];
-    }[];
   } | null;
   /** Called when "Register All" is clicked (required in register mode) */
   onRegisterAll?: () => void;
@@ -184,10 +102,7 @@ export interface DiscoveryPanelProps {
   /** Called when refresh is clicked */
   onRefresh?: () => void;
   /** Called when retry is clicked for a single resource */
-  onRetryResource?: (
-    url: string,
-    options?: { sampleBody?: string; testUrl?: string }
-  ) => Promise<void>;
+  onRetryResource?: (url: string) => Promise<void>;
   /** URLs that are already registered */
   registeredUrls?: string[];
   /** Ownership proofs from discovery document */
@@ -214,7 +129,6 @@ export function DiscoveryPanel({
   resourceCount,
   discoveryError,
   invalidResourcesMap = {},
-  authModeMap = {},
   isRegisteringAll,
   bulkResult,
   onRegisterAll,
@@ -242,47 +156,26 @@ export function DiscoveryPanel({
 
   // Show bulk registration result (only in register mode)
   if (!isTestMode && bulkResult?.success) {
-    const skippedDetails = bulkResult.skippedDetails ?? [];
-    // Free registrations: SIWX plus openapi-declared public/apiKey catalog
-    // rows — none are probed, all count as registered.
-    const freeCount =
-      (bulkResult.siwx ?? 0) +
-      (bulkResult.publicCount ?? 0) +
-      (bulkResult.apiKeyCount ?? 0);
-
-    // Show error state only if nothing landed positively (no paid registers
-    // and no free registrations) and there were real failures.
-    if (
-      bulkResult.registered === 0 &&
-      freeCount === 0 &&
-      bulkResult.failed > 0
-    ) {
+    // Show error state if no resources were registered
+    if (bulkResult.registered === 0) {
       return (
         <div className="space-y-3">
           <div className="flex items-start gap-3 p-4 border rounded-md bg-red-500/10 border-red-500/30">
-            <X className="size-6 text-red-600 shrink-0 mt-0.5" />
+            <XCircle className="size-6 text-red-600 flex-shrink-0 mt-0.5" />
             <div className="flex-1">
               <h2 className="font-semibold text-red-600">
                 Registration Failed
               </h2>
               <p className="text-sm text-muted-foreground">
-                Failed to register all{' '}
-                {bulkResult.registered +
-                  freeCount +
-                  (bulkResult.failedDetails?.length ?? 0)}{' '}
-                resources
+                Failed to register all {bulkResult.total} resources
               </p>
-              <DiscoveryFixHint
-                className="mt-1"
-                failedResources={bulkResult.failedDetails}
-              />
             </div>
           </div>
 
           <details className="border rounded-md group">
             <summary className="p-3 cursor-pointer hover:bg-muted/50 font-medium text-sm flex items-center gap-2">
               <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-              More Info ({bulkResult.failedDetails?.length ?? bulkResult.failed}{' '}
+              More Info ({bulkResult.failedDetails?.length ?? bulkResult.total}{' '}
               failed resources)
             </summary>
             <div className="p-4 pt-2 border-t space-y-2 max-h-[400px] overflow-y-auto">
@@ -297,21 +190,13 @@ export function DiscoveryPanel({
                       <span className="text-muted-foreground shrink-0">
                         URL:
                       </span>
-                      <span className="font-mono break-all">
-                        {(() => {
-                          try {
-                            return new URL(failed.url).pathname;
-                          } catch {
-                            return failed.url;
-                          }
-                        })()}
-                      </span>
+                      <span className="font-mono break-all">{failed.url}</span>
                     </div>
                     <div className="flex items-start gap-2">
                       <span className="text-muted-foreground shrink-0">
                         Error:
                       </span>
-                      <span className="text-red-600 wrap-break-word">
+                      <span className="text-red-600 break-words">
                         {failed.error}
                       </span>
                     </div>
@@ -326,13 +211,9 @@ export function DiscoveryPanel({
                   </div>
                 ))
               ) : (
-                <div className="space-y-1">
-                  <p className="text-sm text-muted-foreground">
-                    No detailed error information available.
-                  </p>
-                  <DiscoveryFixHint
-                    failedResources={bulkResult.failedDetails}
-                  />
+                <div className="text-sm text-muted-foreground">
+                  No detailed error information available. Check the console for
+                  more details.
                 </div>
               )}
             </div>
@@ -342,62 +223,35 @@ export function DiscoveryPanel({
     }
 
     // Show success state if some/all resources were registered
-    const allNotRegistered = bulkResult.failedDetails ?? [];
-    const notRegisteredCount = allNotRegistered.length;
-
     return (
       <div className="space-y-3">
         <div className="flex items-center gap-3 p-4 border rounded-md bg-green-600/10 border-green-600/30">
-          <Check className="size-6 text-green-600" />
+          <CheckCircle className="size-6 text-green-600" />
           <div>
-            <p className="text-sm font-medium">
-              Successfully registered {bulkResult.registered + freeCount} of{' '}
-              {bulkResult.registered +
-                freeCount +
-                (bulkResult.failedDetails?.length ?? 0)}{' '}
-              resources
-              {notRegisteredCount > 0 && (
+            <h2 className="font-semibold">Registration Complete</h2>
+            <p className="text-sm text-muted-foreground">
+              Successfully registered {bulkResult.registered} of{' '}
+              {bulkResult.total} resources
+              {bulkResult.failed > 0 && (
                 <span className="text-red-600">
                   {' '}
-                  ({notRegisteredCount} not registered)
+                  ({bulkResult.failed} failed)
                 </span>
               )}
             </p>
           </div>
         </div>
 
-        {/* Deprecation notice */}
-        {bulkResult.deprecated !== undefined && bulkResult.deprecated > 0 && (
-          <div className="flex items-start gap-3 p-4 border rounded-md bg-yellow-600/10 border-yellow-600/30">
-            <AlertCircle className="size-5 text-yellow-600 shrink-0 mt-0.5" />
-            <div>
-              <h3 className="font-medium text-yellow-700">
-                {bulkResult.deprecated} resource
-                {bulkResult.deprecated === 1 ? '' : 's'} deprecated
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                Resources previously registered for this origin that are no
-                longer in your discovery document have been marked as
-                deprecated. They won&apos;t appear in listings but historical
-                data is preserved.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Warnings — registered but with issues */}
-        {bulkResult.warningDetails && bulkResult.warningDetails.length > 0 && (
-          <details className="border rounded-md group">
-            <summary className="p-3 cursor-pointer hover:bg-muted/50 font-medium text-sm flex items-center gap-2">
-              <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-              <AlertCircle className="size-4 text-yellow-600 shrink-0" />
-              {bulkResult.warningDetails.length} resource
-              {bulkResult.warningDetails.length === 1 ? '' : 's'} registered
-              with warnings (Not blocking)
-            </summary>
-            <div className="p-4 pt-2 border-t space-y-2">
-              <div className="space-y-2 max-h-[400px] overflow-y-auto">
-                {bulkResult.warningDetails.map((entry, idx) => (
+        {bulkResult.failed > 0 &&
+          bulkResult.failedDetails &&
+          bulkResult.failedDetails.length > 0 && (
+            <details className="border rounded-md group">
+              <summary className="p-3 cursor-pointer hover:bg-muted/50 font-medium text-sm flex items-center gap-2">
+                <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                More Info ({bulkResult.failedDetails.length} failed resources)
+              </summary>
+              <div className="p-4 pt-2 border-t space-y-2 max-h-[400px] overflow-y-auto">
+                {bulkResult.failedDetails.map((failed, idx) => (
                   <div
                     key={idx}
                     className="p-3 bg-muted/50 rounded border text-xs space-y-1"
@@ -406,141 +260,29 @@ export function DiscoveryPanel({
                       <span className="text-muted-foreground shrink-0">
                         URL:
                       </span>
-                      <span className="font-mono break-all">
-                        {(() => {
-                          try {
-                            return new URL(entry.url).pathname;
-                          } catch {
-                            return entry.url;
-                          }
-                        })()}
-                      </span>
-                    </div>
-                    {entry.warnings.map((w, wi) => (
-                      <div key={wi} className="flex items-start gap-2">
-                        <span className="text-muted-foreground shrink-0">
-                          {w.severity === 'error'
-                            ? '!'
-                            : w.severity === 'warn'
-                              ? '!'
-                              : 'i'}
-                        </span>
-                        <span className="text-yellow-600 wrap-break-word">
-                          {w.message}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <DiscoveryFixHint
-                className="font-medium pt-2"
-                warnings={bulkResult.warningDetails.flatMap(entry =>
-                  entry.warnings.map(w => ({
-                    url: entry.url,
-                    error: w.message,
-                  }))
-                )}
-              />
-            </div>
-          </details>
-        )}
-
-        {/* Skipped — unprotected/non-registrable endpoints */}
-        {skippedDetails.length > 0 && (
-          <details className="border rounded-md group">
-            <summary className="p-3 cursor-pointer hover:bg-muted/50 font-medium text-sm flex items-center gap-2 text-yellow-600">
-              <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-              <AlertCircle className="size-4 shrink-0" />
-              {skippedDetails.length} unprotected endpoint
-              {skippedDetails.length === 1 ? '' : 's'} skipped
-            </summary>
-            <div className="p-4 pt-2 border-t space-y-2">
-              <p className="text-xs text-muted-foreground">
-                These endpoints were identified as unprotected (no x402
-                paywall). They are not registered. If they should be paid, add
-                x402 payment middleware. If they are intentionally free,
-                declare{' '}
-                <code className="font-mono bg-muted px-1 rounded">
-                  &quot;security&quot;: []
-                </code>{' '}
-                on them in your OpenAPI spec and they will be registered and
-                shown as public endpoints.
-              </p>
-              <div className="space-y-1 max-h-[200px] overflow-y-auto">
-                {skippedDetails.map((skipped, idx) => (
-                  <div
-                    key={idx}
-                    className="px-3 py-1.5 bg-muted/50 rounded text-xs text-muted-foreground space-y-0.5"
-                  >
-                    <div className="font-mono">
-                      {(() => {
-                        try {
-                          return new URL(skipped.url).pathname;
-                        } catch {
-                          return skipped.url;
-                        }
-                      })()}
-                    </div>
-                    {/* Skips have distinct reasons (unannotated, non-openapi
-                        source, catalog gate) — show which one applies. */}
-                    <div className="text-muted-foreground/70">
-                      {skipped.error}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </details>
-        )}
-
-        {/* Not registered — actual probe failures */}
-        {notRegisteredCount > 0 && (
-          <details className="border rounded-md group" open>
-            <summary className="p-3 cursor-pointer hover:bg-muted/50 font-medium text-sm flex items-center gap-2">
-              <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-              {notRegisteredCount} Resource
-              {notRegisteredCount === 1 ? '' : 's'} Not Registered
-            </summary>
-            <div className="p-4 pt-2 border-t space-y-2">
-              <div className="space-y-2 max-h-[400px] overflow-y-auto">
-                {allNotRegistered.map((failed, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 bg-muted/50 rounded border text-xs space-y-1"
-                  >
-                    <div className="flex items-start gap-2">
-                      <span className="text-muted-foreground shrink-0">
-                        URL:
-                      </span>
-                      <span className="font-mono break-all">
-                        {(() => {
-                          try {
-                            return new URL(failed.url).pathname;
-                          } catch {
-                            return failed.url;
-                          }
-                        })()}
-                      </span>
+                      <span className="font-mono break-all">{failed.url}</span>
                     </div>
                     <div className="flex items-start gap-2">
                       <span className="text-muted-foreground shrink-0">
                         Error:
                       </span>
-                      <span className="text-red-600 wrap-break-word">
+                      <span className="text-red-600 break-words">
                         {failed.error}
                       </span>
                     </div>
+                    {failed.status && (
+                      <div className="flex items-start gap-2">
+                        <span className="text-muted-foreground shrink-0">
+                          Status:
+                        </span>
+                        <span className="font-mono">{failed.status}</span>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
-              <DiscoveryFixHint
-                className="font-medium pt-2"
-                failedResources={allNotRegistered}
-              />
-            </div>
-          </details>
-        )}
+            </details>
+          )}
       </div>
     );
   }
@@ -578,10 +320,15 @@ export function DiscoveryPanel({
                 but invalid: {discoveryError}
               </>
             ) : (
-              <>No discovery spec found</>
+              <>
+                No{' '}
+                <code className="px-1 py-0.5 bg-muted rounded text-xs">
+                  /.well-known/x402
+                </code>{' '}
+                found
+              </>
             )}
           </span>
-          <DiscoveryFixHint className="block mt-1" noDiscovery />
         </div>
         {onRefresh && (
           <Button
@@ -603,13 +350,9 @@ export function DiscoveryPanel({
     return null;
   }
 
-  // Create maps for quick lookup (keyed by composite key for method awareness)
-  const testedResourceMap = new Map(
-    testedResources.map(r => [resourceKey(r.url, r.method), r])
-  );
-  const failedResourceMap = new Map(
-    failedResources.map(r => [resourceKey(r.url, r.method), r])
-  );
+  // Create maps for quick lookup
+  const testedResourceMap = new Map(testedResources.map(r => [r.url, r]));
+  const failedResourceMap = new Map(failedResources.map(r => [r.url, r]));
 
   // Pagination
   const totalPages = Math.ceil(resources.length / ITEMS_PER_PAGE);
@@ -661,25 +404,29 @@ export function DiscoveryPanel({
                 ))}
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
-                {paginatedResources.map((resource, idx) => {
-                  const k = resourceKey(resource.url, resource.method);
-                  const tested = testedResourceMap.get(k);
-                  const invalidInfo = invalidResourcesMap[k];
-                  const authMode = authModeMap[k];
+              <Accordion
+                type="single"
+                collapsible
+                className="flex flex-col gap-2"
+              >
+                {paginatedResources.map((resourceUrl, idx) => {
+                  const tested = testedResourceMap.get(resourceUrl);
+                  const invalidInfo = invalidResourcesMap[resourceUrl];
 
                   if (tested) {
-                    // Check if we have a valid schema for the resource card
-                    const hasValidSchema = Boolean(tested.parsed.inputSchema);
+                    // Check if we have a valid schema for ResourceExecutor
+                    const outputSchema = getOutputSchema(tested.parsed);
+                    const hasValidSchema = Boolean(outputSchema?.input);
 
                     if (hasValidSchema) {
                       // Render working resource with ResourceExecutor
                       return (
                         <DiscoveredResourceExecutor
-                          key={k}
-                          resourceUrl={resource.url}
+                          key={resourceUrl}
+                          resourceUrl={resourceUrl}
                           tested={tested}
                           idx={idx}
+                          preview={preview}
                           invalidInfo={invalidInfo}
                           verifiedAddresses={verifiedAddresses}
                         />
@@ -689,12 +436,11 @@ export function DiscoveryPanel({
                     // x402 parses but no input schema - show as incomplete
                     return (
                       <FailedResourceCard
-                        key={k}
-                        resourceUrl={resource.url}
+                        key={resourceUrl}
+                        resourceUrl={resourceUrl}
                         preview={preview}
                         testedResponse={tested}
                         invalidInfo={invalidInfo}
-                        authMode={authMode}
                         verifiedAddresses={verifiedAddresses}
                         onRetry={onRetryResource}
                       />
@@ -702,21 +448,20 @@ export function DiscoveryPanel({
                   }
 
                   // Render failed resource with checklist
-                  const failedDetails = failedResourceMap.get(k);
+                  const failedDetails = failedResourceMap.get(resourceUrl);
                   return (
                     <FailedResourceCard
-                      key={k}
-                      resourceUrl={resource.url}
+                      key={resourceUrl}
+                      resourceUrl={resourceUrl}
                       preview={preview}
                       failedDetails={failedDetails}
                       invalidInfo={invalidInfo}
-                      authMode={authMode}
                       verifiedAddresses={verifiedAddresses}
                       onRetry={onRetryResource}
                     />
                   );
                 })}
-              </div>
+              </Accordion>
             )
           ) : (
             // Unified resource list for register mode
@@ -726,7 +471,6 @@ export function DiscoveryPanel({
               source={source}
               registeredUrls={registeredUrls}
               invalidResourcesMap={invalidResourcesMap}
-              authModeMap={authModeMap}
             />
           )}
 
@@ -795,10 +539,12 @@ function getResourceVerificationStatus(
 ): { verified: boolean; partial: boolean; addresses: string[] } {
   const addresses: string[] = [];
 
-  // Extract all payTo addresses from payment options
-  for (const opt of parsed.paymentOptions ?? []) {
-    if ('payTo' in opt && typeof opt.payTo === 'string') {
-      addresses.push(opt.payTo);
+  // Extract all payTo addresses from accepts
+  if (parsed.accepts) {
+    for (const accept of parsed.accepts) {
+      if ('payTo' in accept && typeof accept.payTo === 'string') {
+        addresses.push(accept.payTo);
+      }
     }
   }
 
@@ -822,30 +568,32 @@ function DiscoveredResourceExecutor({
   resourceUrl,
   tested,
   idx,
+  preview,
   invalidInfo,
   verifiedAddresses = {},
 }: {
   resourceUrl: string;
   tested: TestedResource;
   idx: number;
+  preview?: OriginPreview | null;
   invalidInfo?: { invalid: boolean; reason?: string };
   verifiedAddresses?: Record<string, boolean>;
 }) {
-  const inputSchema = tested.parsed.inputSchema;
+  const outputSchema = getOutputSchema(tested.parsed);
   const method =
-    ((inputSchema?.method as string | undefined)?.toUpperCase() as Methods) ??
-    (tested.parsed.method as Methods);
+    (outputSchema?.input?.method?.toUpperCase() as Methods) ??
+    (tested.method as Methods);
 
   const verificationStatus = getResourceVerificationStatus(
     tested.parsed,
     verifiedAddresses
   );
 
-  const x402Result = parseX402Response(tested.parsed.paymentRequiredBody);
-  const x402Response = x402Result.success ? x402Result.data : null;
-
-  // Collect warnings from library and x402scan-specific checks
-  const warnings: string[] = tested.warnings.map(w => w.message);
+  // Collect warnings for missing optional items
+  const warnings: string[] = [];
+  if (!outputSchema?.output) warnings.push('Output schema');
+  if (!preview?.ogImages?.[0]?.url) warnings.push('OG image');
+  if (!preview?.favicon) warnings.push('Favicon');
   if (invalidInfo?.invalid)
     warnings.push(`Invalid: ${invalidInfo.reason ?? 'Unknown format error'}`);
 
@@ -859,6 +607,7 @@ function DiscoveredResourceExecutor({
     );
 
     if (verificationStatus.partial) {
+      // Show both verified and unverified for partial verification
       const verifiedShort = verifiedList
         .map(addr => `${addr.slice(0, 6)}...${addr.slice(-4)}`)
         .join(', ');
@@ -871,6 +620,7 @@ function DiscoveredResourceExecutor({
           `Verified: ${verifiedShort}. Unverified: ${unverifiedShort}`
       );
     } else {
+      // Show only unverified for fully unverified
       const addressList = unverifiedAddresses
         .map(addr => `${addr.slice(0, 6)}...${addr.slice(-4)}`)
         .join(', ');
@@ -878,10 +628,8 @@ function DiscoveredResourceExecutor({
     }
   }
 
-  if (!x402Response) return null;
-
   return (
-    <ResourceCard
+    <ResourceExecutor
       resource={createDummyResources({
         id: `discovered-${idx}`,
         resource: resourceUrl,
@@ -889,7 +637,7 @@ function DiscoveredResourceExecutor({
         originId: 'discovered',
       })}
       tags={[]}
-      response={x402Response}
+      response={tested.parsed}
       bazaarMethod={method}
       hideOrigin
       isFlat={false}
@@ -906,7 +654,6 @@ function FailedResourceCard({
   failedDetails,
   testedResponse,
   invalidInfo,
-  authMode,
   verifiedAddresses = {},
   onRetry,
 }: {
@@ -916,21 +663,16 @@ function FailedResourceCard({
   /** If provided, x402 parsed successfully but is missing schema */
   testedResponse?: TestedResource;
   invalidInfo?: { invalid: boolean; reason?: string };
-  authMode?: AuthMode;
   verifiedAddresses?: Record<string, boolean>;
-  onRetry?: (
-    url: string,
-    options?: { sampleBody?: string; testUrl?: string }
-  ) => Promise<void>;
+  onRetry?: (url: string) => Promise<void>;
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [showRawResponse, setShowRawResponse] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
-  const [sampleBody, setSampleBody] = useState('');
 
   const pathname = (() => {
     try {
-      return decodeURIComponent(new URL(resourceUrl).pathname);
+      return new URL(resourceUrl).pathname;
     } catch {
       return resourceUrl;
     }
@@ -939,14 +681,13 @@ function FailedResourceCard({
   // If we have a tested response, x402 parsed but missing schema
   const x402Parsed = Boolean(testedResponse);
   const hasAccepts = x402Parsed
-    ? Boolean(testedResponse?.parsed?.paymentOptions?.length)
+    ? Boolean(testedResponse?.parsed?.accepts?.length)
     : false;
-  const hasInputSchema = x402Parsed
-    ? Boolean(testedResponse?.parsed?.inputSchema)
-    : false;
-  const hasOutputSchema = x402Parsed
-    ? Boolean(testedResponse?.parsed?.outputSchema)
-    : false;
+  const outputSchema = testedResponse
+    ? getOutputSchema(testedResponse.parsed)
+    : null;
+  const hasInputSchema = Boolean(outputSchema?.input);
+  const hasOutputSchema = Boolean(outputSchema?.output);
 
   // Compute per-resource verification status
   const verificationStatus = testedResponse
@@ -955,45 +696,13 @@ function FailedResourceCard({
   const resourceOwnershipVerified = verificationStatus.verified;
 
   // Determine checklist status based on error details or tested response
-  const returns402 = x402Parsed;
+  const returns402 = x402Parsed || failedDetails?.status === 402;
   const isInvalid = invalidInfo?.invalid ?? false;
-  // Free endpoints (siwx/public/apiKey) are registered without probing —
-  // render them as informational, not as failures.
-  const free =
-    authMode === 'siwx'
-      ? {
-          tag: 'FREE',
-          message: 'Free (wallet auth, no payment)',
-          border: 'border-green-600',
-          badge: 'bg-green-600/10 border border-green-600 text-green-600',
-          text: 'text-primary',
-        }
-      : authMode === 'unprotected'
-        ? {
-            tag: 'PUBLIC',
-            message: 'Public (no auth, no payment)',
-            border: 'border-sky-600',
-            badge: 'bg-sky-600/10 border border-sky-600 text-sky-600',
-            text: 'text-sky-600',
-          }
-        : authMode === 'apiKey'
-          ? {
-              tag: 'API KEY',
-              message: 'API key required (not payable via x402)',
-              border: 'border-border',
-              badge: 'bg-muted border border-border text-muted-foreground',
-              text: 'text-muted-foreground',
-            }
-          : null;
-  const isV1Error =
-    failedDetails?.error?.includes('v1 response detected') ?? false;
-  const errorMessage = free
-    ? free.message
-    : isInvalid
-      ? (invalidInfo?.reason ?? 'Invalid format')
-      : x402Parsed
-        ? 'Missing input schema'
-        : (failedDetails?.error ?? 'Unknown error');
+  const errorMessage = isInvalid
+    ? (invalidInfo?.reason ?? 'Invalid format')
+    : x402Parsed
+      ? 'Missing input schema'
+      : (failedDetails?.error ?? 'Unknown error');
 
   return (
     <div className="pl-4 border-l pt-4 relative">
@@ -1001,11 +710,7 @@ function FailedResourceCard({
       <Card
         className={cn(
           'overflow-hidden',
-          free
-            ? free.border
-            : isInvalid
-              ? 'border-yellow-500/30'
-              : 'border-red-500/30'
+          isInvalid ? 'border-yellow-500/30' : 'border-red-500/30'
         )}
       >
         <button
@@ -1019,14 +724,12 @@ function FailedResourceCard({
                 <div
                   className={cn(
                     'font-mono px-1 rounded-md text-xs shrink-0',
-                    free
-                      ? free.badge
-                      : isInvalid
-                        ? 'bg-yellow-600/10 border border-yellow-600 text-yellow-600'
-                        : 'bg-red-600/10 border border-red-600 text-red-600'
+                    isInvalid
+                      ? 'bg-yellow-600/10 border border-yellow-600 text-yellow-600'
+                      : 'bg-red-600/10 border border-red-600 text-red-600'
                   )}
                 >
-                  {free ? free.tag : isInvalid ? 'INVALID' : 'ERR'}
+                  {isInvalid ? 'INVALID' : 'ERR'}
                 </div>
                 <span className="font-mono text-sm truncate">{pathname}</span>
               </div>
@@ -1034,11 +737,7 @@ function FailedResourceCard({
                 <span
                   className={cn(
                     'text-xs truncate max-w-[200px]',
-                    free
-                      ? free.text
-                      : isInvalid
-                        ? 'text-yellow-500'
-                        : 'text-red-500'
+                    isInvalid ? 'text-yellow-500' : 'text-red-500'
                   )}
                 >
                   {errorMessage}
@@ -1068,49 +767,6 @@ function FailedResourceCard({
               ]}
             />
 
-            <DiscoveryFixHint
-              failedResources={[
-                {
-                  url: resourceUrl,
-                  error: errorMessage,
-                  status: failedDetails?.statusCode,
-                },
-              ]}
-            />
-
-            {/* Sample body input — shown for reachable endpoints that didn't return 402 */}
-            {onRetry && !free && !isV1Error && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">
-                  Sample Request Body (JSON)
-                </label>
-                <p className="text-[10px] text-muted-foreground/70">
-                  If this endpoint validates request bodies before the paywall,
-                  provide a valid sample so we can test it.
-                </p>
-                <textarea
-                  value={sampleBody}
-                  onChange={e => setSampleBody(e.target.value)}
-                  placeholder='{"key": "value"}'
-                  className={cn(
-                    'w-full rounded-md border bg-background px-3 py-2 text-xs font-mono',
-                    'placeholder:text-muted-foreground/40 focus-visible:outline-none',
-                    'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                    'min-h-[60px] max-h-[200px] resize-y',
-                    sampleBody.length > 0 &&
-                      !isValidJson(sampleBody) &&
-                      'border-red-500/50 focus-visible:ring-red-500/30'
-                  )}
-                />
-                {sampleBody.length > 0 && !isValidJson(sampleBody) && (
-                  <p className="text-[10px] text-red-500">
-                    Invalid JSON — must be an object like{' '}
-                    <code className="font-mono">{'{"key": "value"}'}</code>
-                  </p>
-                )}
-              </div>
-            )}
-
             {/* Try Again Button */}
             {onRetry && (
               <Button
@@ -1118,42 +774,70 @@ function FailedResourceCard({
                 size="sm"
                 onClick={() => {
                   setIsRetrying(true);
-                  void onRetry(resourceUrl, {
-                    sampleBody: sampleBody.trim() || undefined,
-                  }).finally(() => {
+                  void onRetry(resourceUrl).finally(() => {
                     setIsRetrying(false);
                   });
                 }}
-                disabled={
-                  isRetrying ||
-                  (sampleBody.length > 0 && !isValidJson(sampleBody))
-                }
+                disabled={isRetrying}
                 className="gap-1 w-full"
               >
                 <RefreshCw
                   className={cn('size-3', isRetrying && 'animate-spin')}
                 />
-                {sampleBody.trim() ? 'Retry with Sample Body' : 'Try Again'}
+                Try Again
               </Button>
             )}
 
-            {/* Validation Issues */}
+            {/* HTTP Response Details */}
+            {failedDetails && (
+              <div className="border rounded-md bg-muted/30 p-3 text-xs space-y-2">
+                <p className="font-medium">HTTP Response</p>
+                <div className="space-y-1">
+                  {failedDetails.status && (
+                    <div className="flex gap-2">
+                      <span className="text-muted-foreground">Status:</span>
+                      <span className="font-mono">
+                        {failedDetails.status} {failedDetails.statusText}
+                      </span>
+                    </div>
+                  )}
+                  {(() => {
+                    const methods = failedDetails.triedMethods;
+                    return (
+                      Array.isArray(methods) &&
+                      methods.length > 0 && (
+                        <div className="flex gap-2">
+                          <span className="text-muted-foreground">
+                            Tried Methods:
+                          </span>
+                          <span className="font-mono">
+                            {methods.join(', ')}
+                          </span>
+                        </div>
+                      )
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {/* Parse Errors */}
             {(() => {
-              const issues = failedDetails?.issues;
+              const errors = failedDetails?.parseErrors;
               return (
-                Array.isArray(issues) &&
-                issues.length > 0 && (
+                Array.isArray(errors) &&
+                errors.length > 0 && (
                   <div className="border rounded-md bg-red-500/5 border-red-500/30 p-3 text-xs space-y-2">
                     <p className="font-medium text-red-600">
                       Validation Errors
                     </p>
                     <ul className="space-y-1 list-disc list-inside">
-                      {issues.map((issue, i) => (
+                      {errors.map((error: string, i: number) => (
                         <li
                           key={i}
                           className="text-red-600 font-mono text-[10px]"
                         >
-                          {issue.code}: {issue.message}
+                          {error}
                         </li>
                       ))}
                     </ul>
@@ -1162,8 +846,35 @@ function FailedResourceCard({
               );
             })()}
 
+            {/* Headers - collapsible */}
+            {(() => {
+              const headers = failedDetails?.headers;
+              return (
+                headers &&
+                typeof headers === 'object' &&
+                Object.keys(headers).length > 0 && (
+                  <details className="border rounded-md bg-muted/30">
+                    <summary className="p-2 text-xs font-medium cursor-pointer hover:bg-muted/50">
+                      HTTP Headers ({Object.keys(headers).length})
+                    </summary>
+                    <div className="p-2 pt-0 space-y-1">
+                      {Object.entries(headers).map(([key, value]) => (
+                        <div
+                          key={key}
+                          className="flex gap-2 text-[10px] font-mono"
+                        >
+                          <span className="text-muted-foreground">{key}:</span>
+                          <span className="break-all">{value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )
+              );
+            })()}
+
             {/* Raw response - nested collapsible */}
-            {testedResponse?.parsed && (
+            {(failedDetails?.body !== undefined || testedResponse?.parsed) && (
               <div className="border rounded-md bg-muted/30">
                 <button
                   type="button"
@@ -1180,7 +891,11 @@ function FailedResourceCard({
                 </button>
                 {showRawResponse && (
                   <pre className="text-xs overflow-auto max-h-48 bg-background p-2 mx-2 mb-2 rounded border">
-                    {JSON.stringify(testedResponse.parsed, null, 2)}
+                    {testedResponse?.parsed
+                      ? JSON.stringify(testedResponse.parsed, null, 2)
+                      : typeof failedDetails?.body === 'string'
+                        ? failedDetails.body
+                        : JSON.stringify(failedDetails?.body, null, 2)}
                   </pre>
                 )}
               </div>
@@ -1205,9 +920,9 @@ function ValidationChecklist({
         {checks.map(({ label, ok }) => (
           <div key={label} className="flex items-center gap-1.5 text-xs">
             {ok ? (
-              <Check className="size-3 text-green-600" />
+              <CheckCircle className="size-3 text-green-600" />
             ) : (
-              <X className="size-3 text-red-500" />
+              <XCircle className="size-3 text-red-500" />
             )}
             <span
               className={cn(ok ? 'text-foreground' : 'text-muted-foreground')}
@@ -1228,22 +943,19 @@ function RegisterModeResourceList({
   source,
   registeredUrls,
   invalidResourcesMap = {},
-  authModeMap = {},
 }: {
   enteredUrl?: string;
-  discoveredResources: DiscoveredResource[];
-  source?: DiscoverySource;
+  discoveredResources: string[];
+  source?: 'dns' | 'well-known';
   registeredUrls: string[];
   invalidResourcesMap?: Record<string, { invalid: boolean; reason?: string }>;
-  authModeMap?: Record<string, AuthMode>;
 }) {
   const registeredSet = new Set(registeredUrls);
 
   // Build unified list: entered URL first (if exists), then discovered
   const allResources: {
     url: string;
-    method?: string;
-    source: 'entered' | DiscoverySource;
+    source: 'entered' | 'dns' | 'well-known';
     isRegistered: boolean;
   }[] = [];
 
@@ -1255,39 +967,15 @@ function RegisterModeResourceList({
     });
   }
 
-  for (const r of discoveredResources) {
+  for (const url of discoveredResources) {
     allResources.push({
-      url: r.url,
-      method: r.method,
+      url,
       source: source ?? 'well-known',
-      isRegistered: registeredSet.has(r.url),
+      isRegistered: registeredSet.has(url),
     });
   }
 
   if (allResources.length === 0) return null;
-
-  // Check if any URLs appear with multiple methods
-  const showMethodColumn = (() => {
-    const urls = new Set<string>();
-    for (const r of allResources) {
-      if (urls.has(r.url)) return true;
-      urls.add(r.url);
-    }
-    return false;
-  })();
-
-  // Sort: invalid → free (SIWX/public/apiKey) → new → already registered
-  const sortedResources = [...allResources].sort((a, b) => {
-    const priority = (r: (typeof allResources)[number]) => {
-      const k = resourceKey(r.url, r.method);
-      const mode = authModeMap[k];
-      if (invalidResourcesMap[k]?.invalid) return 0;
-      if (mode === 'siwx' || isOpenApiDeclaredFree(mode, source)) return 1;
-      if (!r.isRegistered) return 2;
-      return 3; // already registered
-    };
-    return priority(a) - priority(b);
-  });
 
   return (
     <div className="border rounded-md overflow-hidden mt-3">
@@ -1295,146 +983,72 @@ function RegisterModeResourceList({
         <thead>
           <tr className="bg-muted text-muted-foreground text-xs">
             <th className="text-left px-3 py-2 font-medium">Resource</th>
-            {showMethodColumn && (
-              <th className="text-left px-3 py-2 font-medium">Method</th>
-            )}
             <th className="text-left px-3 py-2 font-medium">Source</th>
             <th className="text-left px-3 py-2 font-medium">Status</th>
           </tr>
         </thead>
         <tbody>
-          {sortedResources.map(
-            ({ url, method, source: resourceSource, isRegistered }) => {
-              const k = resourceKey(url, method);
-              const pathname = (() => {
-                try {
-                  return decodeURIComponent(new URL(url).pathname);
-                } catch {
-                  return url;
-                }
-              })();
+          {allResources.map(({ url, source: resourceSource, isRegistered }) => {
+            const pathname = (() => {
+              try {
+                return new URL(url).pathname;
+              } catch {
+                return url;
+              }
+            })();
 
-              return (
-                <tr key={k} className="border-t">
-                  <td className="px-3 py-2">
-                    <span className="font-mono text-sm">{pathname}</span>
-                  </td>
-                  {showMethodColumn && (
-                    <td className="px-3 py-2">
-                      {method && (
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {method}
-                        </span>
-                      )}
-                    </td>
-                  )}
-                  <td className="px-3 py-2">
-                    <span
-                      className={cn(
-                        'text-xs px-1.5 py-0.5 rounded',
-                        resourceSource === 'entered'
-                          ? 'bg-primary/10 text-primary'
-                          : 'bg-muted text-muted-foreground'
-                      )}
-                    >
-                      {resourceSource === 'entered'
-                        ? 'Manually Entered'
-                        : resourceSource === 'openapi'
-                          ? 'OpenAPI'
-                          : resourceSource === 'probe'
-                            ? 'Runtime Probe'
-                            : resourceSource === 'interop-mpp'
-                              ? '/.well-known/mpp'
-                              : '/.well-known/x402'}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      {isRegistered ? (
-                        <span className="flex items-center gap-1 text-xs text-green-600">
-                          <Check className="size-3" />
-                          Already Registered
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          New
-                        </span>
-                      )}
-                      {authModeMap[k] === 'siwx' && (
-                        <Tooltip>
-                          <TooltipTrigger>
-                            <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-green-600/10 border border-green-600 text-green-600">
-                              <ShieldCheck className="size-3" />
-                              Free
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="text-xs">
-                              Free endpoint — requires wallet authentication but
-                              no payment.
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                      {authModeMap[k] === 'unprotected' &&
-                        isOpenApiDeclaredFree(authModeMap[k], source) && (
-                          <Tooltip>
-                            <TooltipTrigger>
-                              <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-sky-600/10 border border-sky-600 text-sky-600">
-                                <Globe className="size-3" />
-                                Public
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <p className="text-xs">
-                                Explicitly public endpoint (
-                                <code className="font-mono">
-                                  &quot;security&quot;: []
-                                </code>
-                                ) — free, no payment required.
-                              </p>
-                            </TooltipContent>
-                          </Tooltip>
-                        )}
-                      {authModeMap[k] === 'apiKey' &&
-                        isOpenApiDeclaredFree(authModeMap[k], source) && (
-                          <Tooltip>
-                            <TooltipTrigger>
-                              <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-muted border border-border text-muted-foreground">
-                                <KeyRound className="size-3" />
-                                API key
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <p className="text-xs">
-                                Requires the merchant&apos;s API key — listed
-                                for completeness, not payable via x402.
-                              </p>
-                            </TooltipContent>
-                          </Tooltip>
-                        )}
-                      {invalidResourcesMap[k]?.invalid && (
-                        <Tooltip>
-                          <TooltipTrigger>
-                            <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-yellow-600/10 border border-yellow-600 text-yellow-600">
-                              <AlertCircle className="size-3" />
-                              INVALID
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="text-xs">
-                              {invalidResourcesMap[k]?.reason ??
-                                'Invalid format'}
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            }
-          )}
+            return (
+              <tr key={url} className="border-t">
+                <td className="px-3 py-2">
+                  <span className="font-mono text-sm">{pathname}</span>
+                </td>
+                <td className="px-3 py-2">
+                  <span
+                    className={cn(
+                      'text-xs px-1.5 py-0.5 rounded',
+                      resourceSource === 'entered'
+                        ? 'bg-blue-500/10 text-blue-600'
+                        : 'bg-muted text-muted-foreground'
+                    )}
+                  >
+                    {resourceSource === 'entered'
+                      ? 'Manually Entered'
+                      : resourceSource === 'dns'
+                        ? '_x402 DNS TXT'
+                        : '/.well-known/x402'}
+                  </span>
+                </td>
+                <td className="px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    {isRegistered ? (
+                      <span className="flex items-center gap-1 text-xs text-green-600">
+                        <CheckCircle className="size-3" />
+                        Already Registered
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">New</span>
+                    )}
+                    {invalidResourcesMap[url]?.invalid && (
+                      <Tooltip>
+                        <TooltipTrigger>
+                          <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-yellow-600/10 border border-yellow-600 text-yellow-600">
+                            <AlertCircle className="size-3" />
+                            INVALID
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p className="text-xs">
+                            {invalidResourcesMap[url]?.reason ??
+                              'Invalid format'}
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -1779,7 +1393,7 @@ function OriginPreviewCard({
                     !origin.title && 'opacity-60'
                   )}
                 >
-                  {origin.title ? cleanExternalText(origin.title) : 'No Title'}
+                  {origin.title ?? 'No Title'}
                 </h3>
                 <p
                   className={cn(
@@ -1787,9 +1401,7 @@ function OriginPreviewCard({
                     !origin.description && 'text-muted-foreground/60'
                   )}
                 >
-                  {origin.description
-                    ? cleanExternalText(origin.description)
-                    : 'No Description'}
+                  {origin.description ?? 'No Description'}
                 </p>
               </div>
             </div>
@@ -1801,7 +1413,7 @@ function OriginPreviewCard({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={origin.ogImages[0]!.url}
-            alt={origin.title ? cleanExternalText(origin.title) : ''}
+            alt={origin.title ?? ''}
             className="rounded-md max-h-24"
           />
         </div>
